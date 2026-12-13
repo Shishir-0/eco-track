@@ -1,0 +1,42 @@
+# EcoTrack — Implementation Roadmap & Checkpoints
+
+## Phase Status
+
+- [x] **Phase 0: Repository Inspection**
+  - Verified workspace (`c:\Users\shish\OneDrive\Desktop\Eco-track`), Node.js v24, `pnpm` workspace support, Docker Compose configuration.
+- [x] **Phase 1: Foundation**
+  - [x] Architecture, DB schema, API docs, roadmap, `.env.example`, `README.md`
+  - [x] Monorepo workspace (`pnpm-workspace.yaml`, `package.json`, `packages/shared`, `packages/config`)
+  - [x] Docker Compose (`postgis/postgis:16-3.4-alpine`, `redis:7-alpine`)
+  - [x] Prisma schema (`DATABASE_URL` + `DIRECT_DATABASE_URL`), initial migration (`20261201191507_init`), and deterministic seed script (`ENABLE_DEMO_SEED` gated)
+  - [x] NestJS backend bootstrap (`apps/api`), Swagger (`/api/docs`), health check, global filters/pipes
+  - [x] Next.js frontend bootstrap (`apps/web`), Tailwind CSS, design system tokens & UI primitives
+- [x] **Phase 2: Authentication & Onboarding**
+  - [x] Password hashing (`scrypt` on `apps/web` serverless; `argon2id` + `scrypt$` verification on `apps/api`), `jose` JWT access + rotating `HttpOnly` refresh token cookies, email verification, password reset
+  - [x] RBAC (`USER`, `INSTITUTION_ADMIN`, `WASTE_PARTNER`, `SUPER_ADMIN`) & institution isolation guards
+  - [x] Public website (`/`, `/about`, `/features`, `/how-it-works`, `/impact`, `/contact`, `/login`, `/register`, `/forgot-password`, `/reset-password`, `/verify-email`)
+  - [x] Onboarding flow (`/onboarding`) & profile settings (`/dashboard/profile`)
+- [x] **Phase 3: Core User Application**
+  - [x] Environmental Impact Calculation Engine (`apps/web/lib/server/impact-engine.ts` & `apps/api/src/analytics/impact-engine.service.ts`)
+  - [x] User Dashboard (`/dashboard`) with Recharts analytics
+  - [x] Plastic Consumption Tracker (`/dashboard/tracker`)
+  - [x] Sustainable Alternative Recommendation Engine (`/dashboard/alternatives`)
+- [x] **Phase 4: Community Features**
+  - [x] Waste Segregation Assistant & Quiz (`/dashboard/segregation`)
+  - [x] Waste Reporting with Geolocation, Map picker, Photo Upload & PostGIS/Haversine fallback (`/dashboard/report-waste`)
+  - [x] Gamification, Challenges, Achievements & Leaderboards (`/dashboard/challenges`)
+  - [x] In-App Notification Center (Upstash QStash serverless dispatch + BullMQ support in `apps/api`)
+- [x] **Phase 5: Institutional Admin System**
+  - [x] Admin Dashboard (`/admin/dashboard`) & `/admin/*` modules (`alternatives`, `analytics`, `campaigns`, `challenges`, `collections`, `departments`, `institutions`, `products`, `reports`, `settings`, `users`)
+  - [x] Institution-scoped CRUD, audit logs, announcements, CSV & PDF exports
+- [x] **Phase 6: Waste Partner Portal**
+  - [x] Partner Portal (`/partner/dashboard`, `/partner/assignments`, `/partner/collections`, `/partner/history`)
+  - [x] Assignment lifecycle, scheduling, evidence upload, admin verification
+- [/] **Phase 7: Vercel Serverless Architecture, QA & Production Readiness**
+  - [x] Built-in Next.js App Router `/api/v1/*` Route Handlers (`apps/web/app/api/v1/*`) & serverless core (`apps/web/lib/server/*`)
+  - [x] Managed PostgreSQL pooling (`DATABASE_URL` + `DIRECT_DATABASE_URL`), Cloudinary production storage enforcement, optional QStash & Resend integration
+  - [x] Vercel deployment & dual-runtime documentation (`DEPLOYMENT.md`, `README.md`, `ARCHITECTURE.md`, `API_DOCUMENTATION.md`, `.env.example`)
+  - [ ] Full production build & typecheck (`pnpm build`, `pnpm typecheck`)
+  - [ ] Backend Jest & Frontend Vitest unit/integration test suites
+  - [ ] Playwright End-to-End lifecycle tests against built Next.js `/api/v1` Route Handlers
+  - [ ] `.gitignore` & `.env.example` secret audit and final delivery verification

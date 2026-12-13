@@ -1,0 +1,709 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  INSTITUTION_ADMIN
+  WASTE_PARTNER
+  SUPER_ADMIN
+}
+
+enum PlasticCategory {
+  BOTTLES
+  SNACK_WRAPPERS
+  CARRY_BAGS
+  DISPOSABLE_CUPS
+  DISPOSABLE_PLATES
+  STRAWS
+  CUTLERY
+  FOOD_PACKAGING
+  OTHER
+}
+
+enum AdoptionStatus {
+  INTERESTED
+  ADOPTED
+  PAUSED
+  DISCONTINUED
+}
+
+enum WasteStream {
+  WET
+  DRY
+  SANITARY
+  SPECIAL_CARE
+}
+
+enum WasteReportStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  ASSIGNED
+  IN_PROGRESS
+  RESOLVED
+  REJECTED
+  CANCELLED
+}
+
+enum ChallengeFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum ChallengeLifecycleStatus {
+  CREATED
+  ACTIVE
+  COMPLETED
+  EXPIRED
+}
+
+enum UserChallengeStatus {
+  IN_PROGRESS
+  COMPLETED
+  EXPIRED
+}
+
+enum CollectionStatus {
+  PENDING
+  ACCEPTED
+  SCHEDULED
+  COLLECTED
+  VERIFIED
+  REJECTED
+}
+
+enum PeriodType {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum NotificationType {
+  CHALLENGE_REMINDER
+  CHALLENGE_COMPLETED
+  ACHIEVEMENT_UNLOCKED
+  REPORT_STATUS_UPDATE
+  COLLECTION_ASSIGNED
+  COLLECTION_VERIFIED
+  SUSTAINABILITY_MILESTONE
+  ADMIN_ANNOUNCEMENT
+}
+
+enum StorageProvider {
+  LOCAL
+  S3
+  CLOUDINARY
+}
+
+model User {
+  id                     String    @id @default(uuid())
+  email                  String    @unique
+  passwordHash           String    @map("password_hash")
+  firstName              String    @map("first_name")
+  lastName               String    @map("last_name")
+  avatarUrl              String?   @map("avatar_url")
+  role                   UserRole  @default(USER)
+  isEmailVerified        Boolean   @default(false) @map("is_email_verified")
+  emailVerificationToken String?   @map("email_verification_token")
+  onboardingCompleted    Boolean   @default(false) @map("onboarding_completed")
+  sustainabilityPoints   Int       @default(0) @map("sustainability_points")
+  currentStreak          Int       @default(0) @map("current_streak")
+  longestStreak          Int       @default(0) @map("longest_streak")
+  lastActivityDate       DateTime? @map("last_activity_date")
+  timezone               String    @default("Asia/Kolkata")
+  isActive               Boolean   @default(true) @map("is_active")
+  isDemoData             Boolean   @default(false) @map("is_demo_data")
+  deletedAt              DateTime? @map("deleted_at")
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+
+  refreshTokens          RefreshToken[]
+  passwordResetTokens    PasswordResetToken[]
+  userInstitutions       UserInstitution[]
+  consumptionLogs        ConsumptionLog[]
+  userAlternatives       UserAlternative[]
+  wasteReports           WasteReport[]           @relation("ReporterReports")
+  reviewedReports        WasteReport[]           @relation("ReviewerReports")
+  reportUpdates          WasteReportUpdate[]
+  userChallenges         UserChallenge[]
+  userAchievements       UserAchievement[]
+  quizAttempts           SegregationQuizAttempt[]
+  partnerAssignments     CollectionAssignment[]  @relation("PartnerAssignments")
+  assignedCollections    CollectionAssignment[]  @relation("AssignerAssignments")
+  partnerRecords         CollectionRecord[]      @relation("PartnerRecords")
+  verifiedRecords        CollectionRecord[]      @relation("VerifierRecords")
+  campaignsCreated       Campaign[]
+  notifications          Notification[]
+  notificationPreference NotificationPreference?
+  sustainabilityGoals    SustainabilityGoal[]
+  baselineRecords        BaselineRecord[]
+  mediaFiles             MediaFile[]
+  auditLogs              AuditLog[]
+
+  @@index([role])
+  @@index([isActive, deletedAt])
+  @@map("users")
+}
+
+model RefreshToken {
+  id                String    @id @default(uuid())
+  userId            String    @map("user_id")
+  tokenHash         String    @unique @map("token_hash")
+  userAgent         String?   @map("user_agent")
+  ipAddress         String?   @map("ip_address")
+  expiresAt         DateTime  @map("expires_at")
+  revokedAt         DateTime? @map("revoked_at")
+  replacedByTokenId String?   @map("replaced_by_token_id")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+model Institution {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  type      String   @default("COLLEGE")
+  city      String
+  state     String
+  country   String   @default("India")
+  latitude  Float?
+  longitude Float?
+  isActive  Boolean  @default(true) @map("is_active")
+  isDemoData Boolean @default(false) @map("is_demo_data")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  departments           Department[]
+  userInstitutions      UserInstitution[]
+  plasticProducts       PlasticProduct[]
+  consumptionLogs       ConsumptionLog[]
+  segregationGuides     SegregationGuide[]
+  wasteReports          WasteReport[]
+  challenges            Challenge[]
+  campaigns             Campaign[]
+  collectionAssignments CollectionAssignment[]
+  sustainabilityGoals   SustainabilityGoal[]
+  baselineRecords       BaselineRecord[]
+  auditLogs             AuditLog[]
+
+  @@index([isActive])
+  @@map("institutions")
+}
+
+model Department {
+  id            String   @id @default(uuid())
+  institutionId String   @map("institution_id")
+  name          String
+  code          String
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  institution      Institution       @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  userInstitutions UserInstitution[]
+  consumptionLogs  ConsumptionLog[]
+
+  @@unique([institutionId, name])
+  @@unique([institutionId, code])
+  @@index([institutionId])
+  @@map("departments")
+}
+
+model UserInstitution {
+  id            String   @id @default(uuid())
+  userId        String   @map("user_id")
+  institutionId String   @map("institution_id")
+  departmentId  String?  @map("department_id")
+  memberRole    String   @default("MEMBER") @map("member_role")
+  isPrimary     Boolean  @default(true) @map("is_primary")
+  joinedAt      DateTime @default(now()) @map("joined_at")
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  department  Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, institutionId])
+  @@index([institutionId, departmentId])
+  @@map("user_institutions")
+}
+
+model PlasticProduct {
+  id                   String          @id @default(uuid())
+  name                 String
+  category             PlasticCategory
+  estimatedWeightGrams Float           @map("estimated_weight_grams")
+  unit                 String          @default("piece")
+  description          String
+  institutionId        String?         @map("institution_id")
+  isActive             Boolean         @default(true) @map("is_active")
+  createdAt            DateTime        @default(now()) @map("created_at")
+  updatedAt            DateTime        @updatedAt @map("updated_at")
+
+  institution     Institution?           @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+  consumptionLogs ConsumptionLog[]
+  weightHistory   ProductWeightHistory[]
+
+  @@index([category, isActive])
+  @@index([institutionId])
+  @@map("plastic_products")
+}
+
+model ProductWeightHistory {
+  id                  String   @id @default(uuid())
+  productId           String   @map("product_id")
+  previousWeightGrams Float    @map("previous_weight_grams")
+  newWeightGrams      Float    @map("new_weight_grams")
+  changedByUserId     String?  @map("changed_by_user_id")
+  reason              String?
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  product PlasticProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("product_weight_history")
+}
+
+model ConsumptionLog {
+  id               String    @id @default(uuid())
+  userId           String    @map("user_id")
+  institutionId    String?   @map("institution_id")
+  departmentId     String?   @map("department_id")
+  productId        String    @map("product_id")
+  quantity         Int
+  unitWeightGrams  Float     @map("unit_weight_grams")
+  totalWeightGrams Float     @map("total_weight_grams")
+  consumedAt       DateTime  @map("consumed_at")
+  notes            String?
+  isDemoData       Boolean   @default(false) @map("is_demo_data")
+  deletedAt        DateTime? @map("deleted_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  institution Institution?   @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+  department  Department?    @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  product     PlasticProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([userId, consumedAt])
+  @@index([institutionId, consumedAt])
+  @@index([departmentId, consumedAt])
+  @@index([deletedAt])
+  @@map("consumption_logs")
+}
+
+model BaselineRecord {
+  id                  String     @id @default(uuid())
+  userId              String?    @map("user_id")
+  institutionId       String?    @map("institution_id")
+  periodType          PeriodType @map("period_type")
+  baselineWeightGrams Float      @map("baseline_weight_grams")
+  baselineItemCount   Int        @map("baseline_item_count")
+  periodStart         DateTime   @map("period_start")
+  periodEnd           DateTime   @map("period_end")
+  methodology         String
+  createdAt           DateTime   @default(now()) @map("created_at")
+  updatedAt           DateTime   @updatedAt @map("updated_at")
+
+  user        User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  institution Institution? @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, periodType])
+  @@index([institutionId, periodType])
+  @@map("baseline_records")
+}
+
+model SustainabilityGoal {
+  id                 String     @id @default(uuid())
+  userId             String?    @map("user_id")
+  institutionId      String?    @map("institution_id")
+  periodType         PeriodType @map("period_type")
+  targetWeightGrams  Float      @map("target_weight_grams")
+  targetReductionPct Float?     @map("target_reduction_pct")
+  startsAt           DateTime   @map("starts_at")
+  endsAt             DateTime   @map("ends_at")
+  isActive           Boolean    @default(true) @map("is_active")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
+
+  user        User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  institution Institution? @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive])
+  @@index([institutionId, isActive])
+  @@map("sustainability_goals")
+}
+
+model Alternative {
+  id                   String          @id @default(uuid())
+  name                 String
+  targetCategory       PlasticCategory @map("target_category")
+  description          String
+  environmentalBenefit String          @map("environmental_benefit")
+  estimatedCostRange   String?         @map("estimated_cost_range")
+  imageUrl             String?         @map("image_url")
+  isActive             Boolean         @default(true) @map("is_active")
+  createdAt            DateTime        @default(now()) @map("created_at")
+  updatedAt            DateTime        @updatedAt @map("updated_at")
+
+  userAlternatives UserAlternative[]
+
+  @@index([targetCategory, isActive])
+  @@map("alternatives")
+}
+
+model UserAlternative {
+  id            String         @id @default(uuid())
+  userId        String         @map("user_id")
+  alternativeId String         @map("alternative_id")
+  status        AdoptionStatus @default(ADOPTED)
+  adoptedAt     DateTime?      @map("adopted_at")
+  notes         String?
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  alternative Alternative @relation(fields: [alternativeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, alternativeId])
+  @@index([userId, status])
+  @@map("user_alternatives")
+}
+
+model SegregationGuide {
+  id                   String      @id @default(uuid())
+  itemName             String      @map("item_name")
+  wasteStream          WasteStream @map("waste_stream")
+  materialType         String      @map("material_type")
+  isRecyclable         Boolean     @map("is_recyclable")
+  recyclabilityNote    String      @map("recyclability_note")
+  disposalInstructions String      @map("disposal_instructions")
+  preparationSteps     String      @map("preparation_steps")
+  contaminationWarning String?     @map("contamination_warning")
+  jurisdiction         String      @default("IN-SWM-2016")
+  institutionId        String?     @map("institution_id")
+  createdAt            DateTime    @default(now()) @map("created_at")
+  updatedAt            DateTime    @updatedAt @map("updated_at")
+
+  institution Institution? @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+
+  @@index([wasteStream])
+  @@index([itemName])
+  @@map("segregation_guides")
+}
+
+model SegregationQuizQuestion {
+  id           String      @id @default(uuid())
+  question     String
+  options      Json
+  correctIndex Int         @map("correct_index")
+  explanation  String
+  wasteStream  WasteStream @map("waste_stream")
+  isActive     Boolean     @default(true) @map("is_active")
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  @@map("segregation_quiz_questions")
+}
+
+model SegregationQuizAttempt {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  score        Int
+  totalCount   Int      @map("total_count")
+  pointsEarned Int      @default(0) @map("points_earned")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("segregation_quiz_attempts")
+}
+
+model WasteReport {
+  id                 String                                @id @default(uuid())
+  reporterId         String                                @map("reporter_id")
+  institutionId      String?                               @map("institution_id")
+  category           PlasticCategory
+  description        String
+  photoUrl           String?                               @map("photo_url")
+  latitude           Float
+  longitude          Float
+  locationPoint      Unsupported("geography(Point, 4326)")? @map("location_point")
+  addressText        String?                               @map("address_text")
+  reportedAt         DateTime                              @default(now()) @map("reported_at")
+  status             WasteReportStatus                     @default(SUBMITTED)
+  reviewerId         String?                               @map("reviewer_id")
+  reviewNotes        String?                               @map("review_notes")
+  resolutionPhotoUrl String?                               @map("resolution_photo_url")
+  resolvedAt         DateTime?                             @map("resolved_at")
+  isDemoData         Boolean                               @default(false) @map("is_demo_data")
+  createdAt          DateTime                              @default(now()) @map("created_at")
+  updatedAt          DateTime                              @updatedAt @map("updated_at")
+
+  reporter              User                   @relation("ReporterReports", fields: [reporterId], references: [id], onDelete: Cascade)
+  reviewer              User?                  @relation("ReviewerReports", fields: [reviewerId], references: [id], onDelete: SetNull)
+  institution           Institution?           @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+  updates               WasteReportUpdate[]
+  collectionAssignments CollectionAssignment[]
+
+  @@index([institutionId, status])
+  @@index([reporterId])
+  @@index([reportedAt])
+  @@map("waste_reports")
+}
+
+model WasteReportUpdate {
+  id         String             @id @default(uuid())
+  reportId   String             @map("report_id")
+  actorId    String             @map("actor_id")
+  fromStatus WasteReportStatus? @map("from_status")
+  toStatus   WasteReportStatus  @map("to_status")
+  comment    String?
+  createdAt  DateTime           @default(now()) @map("created_at")
+
+  report WasteReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  actor  User        @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([reportId])
+  @@map("waste_report_updates")
+}
+
+model Challenge {
+  id               String                   @id @default(uuid())
+  institutionId    String?                  @map("institution_id")
+  title            String
+  description      String
+  frequency        ChallengeFrequency
+  targetCount      Int                      @map("target_count")
+  pointsReward     Int                      @map("points_reward")
+  status           ChallengeLifecycleStatus @default(ACTIVE)
+  verificationRule String                   @default("ACTIVITY_OR_CHECKIN") @map("verification_rule")
+  startsAt         DateTime                 @map("starts_at")
+  endsAt           DateTime                 @map("ends_at")
+  createdAt        DateTime                 @default(now()) @map("created_at")
+  updatedAt        DateTime                 @updatedAt @map("updated_at")
+
+  institution    Institution?    @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+  userChallenges UserChallenge[]
+
+  @@index([status, endsAt])
+  @@index([institutionId])
+  @@map("challenges")
+}
+
+model UserChallenge {
+  id            String              @id @default(uuid())
+  userId        String              @map("user_id")
+  challengeId   String              @map("challenge_id")
+  progressCount Int                 @default(0) @map("progress_count")
+  status        UserChallengeStatus @default(IN_PROGRESS)
+  lastLogDate   DateTime?           @map("last_log_date")
+  completedAt   DateTime?           @map("completed_at")
+  pointsAwarded Int                 @default(0) @map("points_awarded")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, challengeId])
+  @@index([userId, status])
+  @@map("user_challenges")
+}
+
+model Achievement {
+  id                String   @id @default(uuid())
+  code              String   @unique
+  title             String
+  description       String
+  iconName          String   @map("icon_name")
+  pointsBonus       Int      @default(0) @map("points_bonus")
+  criteriaType      String   @map("criteria_type")
+  criteriaThreshold Int      @map("criteria_threshold")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  userAchievements UserAchievement[]
+
+  @@map("achievements")
+}
+
+model UserAchievement {
+  id            String   @id @default(uuid())
+  userId        String   @map("user_id")
+  achievementId String   @map("achievement_id")
+  awardedAt     DateTime @default(now()) @map("awarded_at")
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, achievementId])
+  @@map("user_achievements")
+}
+
+model Campaign {
+  id            String   @id @default(uuid())
+  institutionId String   @map("institution_id")
+  title         String
+  description   String
+  bannerUrl     String?  @map("banner_url")
+  startsAt      DateTime @map("starts_at")
+  endsAt        DateTime @map("ends_at")
+  targetGoal    String   @map("target_goal")
+  status        String   @default("ACTIVE")
+  createdById   String   @map("created_by_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  createdBy   User        @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([institutionId, status])
+  @@map("campaigns")
+}
+
+model CollectionAssignment {
+  id                String           @id @default(uuid())
+  institutionId     String           @map("institution_id")
+  wasteReportId     String?          @map("waste_report_id")
+  partnerId         String           @map("partner_id")
+  assignedById      String           @map("assigned_by_id")
+  wasteCategory     PlasticCategory  @map("waste_category")
+  estimatedWeightKg Float            @map("estimated_weight_kg")
+  locationText      String           @map("location_text")
+  latitude          Float?
+  longitude         Float?
+  scheduledFor      DateTime?        @map("scheduled_for")
+  status            CollectionStatus @default(PENDING)
+  rejectionReason   String?          @map("rejection_reason")
+  isDemoData        Boolean          @default(false) @map("is_demo_data")
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+
+  institution      Institution       @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  wasteReport      WasteReport?      @relation(fields: [wasteReportId], references: [id], onDelete: SetNull)
+  partner          User              @relation("PartnerAssignments", fields: [partnerId], references: [id], onDelete: Cascade)
+  assignedBy       User              @relation("AssignerAssignments", fields: [assignedById], references: [id], onDelete: Cascade)
+  collectionRecord CollectionRecord?
+
+  @@index([partnerId, status])
+  @@index([institutionId, status])
+  @@map("collection_assignments")
+}
+
+model CollectionRecord {
+  id                  String    @id @default(uuid())
+  assignmentId        String    @unique @map("assignment_id")
+  partnerId           String    @map("partner_id")
+  actualWeightKg      Float     @map("actual_weight_kg")
+  destinationFacility String    @map("destination_facility")
+  disposalMethod      String    @map("disposal_method")
+  evidencePhotoUrl    String?   @map("evidence_photo_url")
+  collectedAt         DateTime  @default(now()) @map("collected_at")
+  notes               String?
+  verifiedById        String?   @map("verified_by_id")
+  verifiedAt          DateTime? @map("verified_at")
+  verificationNotes   String?   @map("verification_notes")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  assignment CollectionAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  partner    User                 @relation("PartnerRecords", fields: [partnerId], references: [id], onDelete: Cascade)
+  verifiedBy User?                @relation("VerifierRecords", fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  @@index([partnerId])
+  @@index([verifiedAt])
+  @@map("collection_records")
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String           @map("user_id")
+  type      NotificationType
+  title     String
+  message   String
+  metadata  Json?
+  isRead    Boolean          @default(false) @map("is_read")
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id                 String   @id @default(uuid())
+  userId             String   @unique @map("user_id")
+  challengeReminders Boolean  @default(true) @map("challenge_reminders")
+  reportUpdates      Boolean  @default(true) @map("report_updates")
+  collectionUpdates  Boolean  @default(true) @map("collection_updates")
+  achievements       Boolean  @default(true)
+  announcements      Boolean  @default(true)
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model MediaFile {
+  id              String          @id @default(uuid())
+  ownerId         String          @map("owner_id")
+  storageProvider StorageProvider @default(LOCAL) @map("storage_provider")
+  storageKey      String          @map("storage_key")
+  url             String
+  mimeType        String          @map("mime_type")
+  sizeBytes       Int             @map("size_bytes")
+  purpose         String
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@map("media_files")
+}
+
+model AuditLog {
+  id            String   @id @default(uuid())
+  actorId       String?  @map("actor_id")
+  institutionId String?  @map("institution_id")
+  action        String
+  entityType    String   @map("entity_type")
+  entityId      String?  @map("entity_id")
+  details       Json?
+  ipAddress     String?  @map("ip_address")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  actor       User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  institution Institution? @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+
+  @@index([institutionId, createdAt])
+  @@index([actorId])
+  @@map("audit_logs")
+}

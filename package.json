@@ -1,0 +1,24 @@
+{
+  "name": "ecotrack",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EcoTrack: Smart Plastic Consumption & Waste Management Platform",
+  "scripts": {
+    "dev": "concurrently -n api,web -c green,cyan \"pnpm --filter @ecotrack/api dev\" \"pnpm --filter @ecotrack/web dev\"",
+    "dev:api": "pnpm --filter @ecotrack/api dev",
+    "dev:web": "pnpm --filter @ecotrack/web dev",
+    "build": "pnpm --filter @ecotrack/shared build && pnpm --filter @ecotrack/api build && pnpm --filter @ecotrack/web build",
+    "test": "pnpm --filter @ecotrack/api test && pnpm --filter @ecotrack/web test",
+    "test:e2e": "pnpm --filter @ecotrack/web test:e2e",
+    "db:generate": "pnpm --filter @ecotrack/api prisma:generate",
+    "db:migrate": "pnpm --filter @ecotrack/api prisma:migrate",
+    "db:migrate:deploy": "pnpm --filter @ecotrack/api prisma:migrate:deploy",
+    "db:seed": "pnpm --filter @ecotrack/api prisma:seed",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  }
+}
