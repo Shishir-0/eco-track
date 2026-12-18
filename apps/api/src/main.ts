@@ -15,10 +15,20 @@ async function bootstrap() {
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(cookieParser());
 
-  const corsOrigins = (configService.get<string>('CORS_ORIGINS') ?? 'http://localhost:3000')
+  const isProd = configService.get<string>('NODE_ENV') === 'production';
+  const rawCorsOrigins =
+    configService.get<string>('CORS_ORIGINS') ||
+    configService.get<string>('WEB_URL') ||
+    (isProd ? '' : 'http://localhost:3000');
+
+  const corsOrigins = rawCorsOrigins
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
+
+  if (isProd && corsOrigins.length === 0) {
+    throw new Error('CORS_ORIGINS or WEB_URL must be configured in production');
+  }
 
   app.enableCors({
     origin: corsOrigins,

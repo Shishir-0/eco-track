@@ -8,14 +8,15 @@ const securityHeaders = [
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self)' },
 ];
 
+const isProd = process.env.NODE_ENV === 'production';
+
 const nextConfig: NextConfig = {
   transpilePackages: ['@ecotrack/shared'],
-  serverExternalPackages: ['pdfkit', 'argon2'],
+  serverExternalPackages: ['pdfkit'],
   images: {
     remotePatterns: [
-      { protocol: 'http', hostname: 'localhost', port: '4000' },
+      ...(isProd ? [] : [{ protocol: 'http' as const, hostname: 'localhost', port: '4000' }]),
       { protocol: 'https', hostname: 'res.cloudinary.com' },
-      { protocol: 'https', hostname: '**' },
     ],
   },
   async headers() {

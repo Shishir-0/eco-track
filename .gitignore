@@ -4,9 +4,10 @@ dist/
 build/
 coverage/
 .env
-.env.local
-apps/api/.env
-apps/web/.env.local
+.env.*
+!.env.example
+apps/**/.env
+apps/**/.env.*
 uploads/
 apps/api/uploads/
 playwright-report/

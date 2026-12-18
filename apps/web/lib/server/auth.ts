@@ -21,7 +21,7 @@ export function getAuthSecretBytes(): Uint8Array {
     process.env.AUTH_SECRET ||
     process.env.JWT_ACCESS_SECRET ||
     (process.env.NODE_ENV !== 'production' ? 'ecotrack_dev_auth_secret_change_in_prod' : '');
-  if (!secret) {
+  if (!secret || secret.startsWith('replace_with_')) {
     throw new HttpError(500, 'Server authentication secret is not configured');
   }
   return new TextEncoder().encode(secret);
@@ -173,10 +173,11 @@ export function shouldUseSecureCookies(req?: NextRequest): boolean {
   if (process.env.COOKIE_SECURE === 'true') return true;
   if (process.env.COOKIE_SECURE === 'false') return false;
   if (req) {
-    const proto = req.headers.get('x-forwarded-proto') || req.nextUrl.protocol.replace(':', '');
+    const forwardedProto = req.headers.get('x-forwarded-proto')?.split(',')[0].trim().toLowerCase();
+    const proto = forwardedProto || req.nextUrl.protocol.replace(':', '').toLowerCase();
     return proto === 'https';
   }
-  return process.env.VERCEL === '1';
+  return process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
 }
 
 export function setAuthCookies(

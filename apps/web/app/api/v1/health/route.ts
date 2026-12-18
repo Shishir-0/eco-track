@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/server/prisma';
+import { getStorageConfigStatus } from '@/lib/server/storage';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,8 @@ export async function GET() {
     database = 'down';
   }
 
+  const storage = getStorageConfigStatus();
+
   return NextResponse.json({
     status: database === 'up' ? 'ok' : 'degraded',
     runtime: 'vercel-nextjs-serverless',
@@ -25,7 +28,8 @@ export async function GET() {
     services: {
       database,
       postgis,
-      storageProvider: process.env.STORAGE_PROVIDER || 'local',
+      storageProvider: storage.provider,
+      storageConfigured: storage.configured,
     },
   });
 }

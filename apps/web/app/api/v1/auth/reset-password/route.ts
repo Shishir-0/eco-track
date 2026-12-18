@@ -18,7 +18,7 @@ const schema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
-    enforceRateLimit(`reset-pw:${getClientIp(req.headers)}`, 10, 15 * 60 * 1000);
+    await enforceRateLimit(`reset-pw:${getClientIp(req.headers)}`, 10, 15 * 60 * 1000);
     const body = schema.parse(await req.json());
     const resetRecord = await prisma.passwordResetToken.findUnique({
       where: { tokenHash: hashOpaqueToken(body.token.trim()) },

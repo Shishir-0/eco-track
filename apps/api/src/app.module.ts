@@ -41,14 +41,21 @@ import { WasteReportsModule } from './waste-reports/waste-reports.module';
     BullModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        connection: {
-          host: configService.get<string>('REDIS_HOST') ?? 'localhost',
-          port: Number(configService.get<string>('REDIS_PORT') ?? 6379),
-          password: configService.get<string>('REDIS_PASSWORD') || undefined,
-          maxRetriesPerRequest: null,
-        },
-      }),
+      useFactory: (configService: ConfigService) => {
+        const isProd = configService.get<string>('NODE_ENV') === 'production';
+        const host = configService.get<string>('REDIS_HOST') || (isProd ? '' : 'localhost');
+        if (isProd && !host) {
+          throw new Error('REDIS_HOST must be configured in production for standalone NestJS API');
+        }
+        return {
+          connection: {
+            host,
+            port: Number(configService.get<string>('REDIS_PORT') ?? 6379),
+            password: configService.get<string>('REDIS_PASSWORD') || undefined,
+            maxRetriesPerRequest: null,
+          },
+        };
+      },
     }),
     PrismaModule,
     AuditModule,

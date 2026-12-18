@@ -7,6 +7,68 @@ import { prisma } from './prisma';
 
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
+export interface StorageConfigStatus {
+  provider: 'cloudinary' | 'local' | 'unconfigured';
+  configured: boolean;
+  reason?: string;
+}
+
+function hasValidCloudinaryCreds(): {
+  valid: boolean;
+  cloudName?: string;
+  apiKey?: string;
+  apiSecret?: string;
+} {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+  const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
+  const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+  const valid = Boolean(
+    cloudName &&
+      apiKey &&
+      apiSecret &&
+      !cloudName.startsWith('replace_with_') &&
+      !apiKey.startsWith('replace_with_') &&
+      !apiSecret.startsWith('replace_with_'),
+  );
+  return { valid, cloudName, apiKey, apiSecret };
+}
+
+export function getStorageConfigStatus(): StorageConfigStatus {
+  const isProd = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
+  const configuredProvider = (process.env.STORAGE_PROVIDER || (isProd ? 'cloudinary' : 'local'))
+    .trim()
+    .toLowerCase();
+  const cloudinary = hasValidCloudinaryCreds();
+
+  if (configuredProvider === 'local') {
+    if (isProd) {
+      return {
+        provider: 'unconfigured',
+        configured: false,
+        reason: 'STORAGE_PROVIDER=local is disallowed in production. Configure STORAGE_PROVIDER=cloudinary and Cloudinary credentials.',
+      };
+    }
+    return { provider: 'local', configured: true };
+  }
+
+  if (configuredProvider === 'cloudinary') {
+    if (!cloudinary.valid) {
+      return {
+        provider: 'unconfigured',
+        configured: false,
+        reason: 'CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET must be set when STORAGE_PROVIDER=cloudinary.',
+      };
+    }
+    return { provider: 'cloudinary', configured: true };
+  }
+
+  return {
+    provider: 'unconfigured',
+    configured: false,
+    reason: `Unsupported STORAGE_PROVIDER "${configuredProvider}" in web runtime. Use "cloudinary" in production.`,
+  };
+}
+
 function validateMagicBytes(buffer: Buffer, mimeType: string): boolean {
   if (buffer.length < 4) return false;
   if (mimeType === 'image/jpeg') {
@@ -43,13 +105,23 @@ export async function uploadManagedImage(
     throw new HttpError(400, 'File contents do not match a valid image signature');
   }
 
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-  const apiKey = process.env.CLOUDINARY_API_KEY;
-  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  const storageStatus = getStorageConfigStatus();
+  if (!storageStatus.configured) {
+    throw new HttpError(
+      503,
+      storageStatus.reason ||
+        'Managed object storage (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET) is required.',
+    );
+  }
+
+  const cloudinary = hasValidCloudinaryCreds();
   const fileId = randomUUID();
 
-  // 1. Cloudinary managed object storage (preferred for Vercel serverless)
-  if (cloudName && apiKey && apiSecret && !cloudName.startsWith('replace_with_')) {
+  // 1. Cloudinary managed object storage (required for Vercel serverless)
+  if (storageStatus.provider === 'cloudinary' && cloudinary.valid) {
+    const cloudName = cloudinary.cloudName!;
+    const apiKey = cloudinary.apiKey!;
+    const apiSecret = cloudinary.apiSecret!;
     const timestamp = Math.floor(Date.now() / 1000);
     const folder = `ecotrack/${purpose.toLowerCase()}`;
     const signatureBase = `folder=${folder}&public_id=${fileId}&timestamp=${timestamp}${apiSecret}`;

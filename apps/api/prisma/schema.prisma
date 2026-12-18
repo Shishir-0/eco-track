@@ -707,3 +707,12 @@ model AuditLog {
   @@index([actorId])
   @@map("audit_logs")
 }
+
+model RateLimitBucket {
+  key     String   @id
+  count   Int      @default(1)
+  resetAt DateTime @map("reset_at")
+
+  @@index([resetAt])
+  @@map("rate_limit_buckets")
+}

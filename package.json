@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "description": "EcoTrack: Smart Plastic Consumption & Waste Management Platform",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
   "scripts": {
     "dev": "concurrently -n api,web -c green,cyan \"pnpm --filter @ecotrack/api dev\" \"pnpm --filter @ecotrack/web dev\"",
     "dev:api": "pnpm --filter @ecotrack/api dev",

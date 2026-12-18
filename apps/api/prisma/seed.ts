@@ -21,8 +21,8 @@ function hashPortablePassword(password: string): string {
 }
 
 async function main() {
-  if (process.env.ENABLE_DEMO_SEED === 'false') {
-    console.log('ENABLE_DEMO_SEED=false — skipping demo seed.');
+  if (process.env.NODE_ENV === 'production' || process.env.ENABLE_DEMO_SEED === 'false') {
+    console.log('Demo seed disabled in production or when ENABLE_DEMO_SEED=false.');
     return;
   }
 

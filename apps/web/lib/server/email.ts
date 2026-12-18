@@ -1,10 +1,20 @@
+import { HttpError } from './http';
+
 export function isEmailProviderConfigured(): boolean {
-  const key = process.env.RESEND_API_KEY;
+  const key = process.env.RESEND_API_KEY?.trim();
   return Boolean(key && !key.startsWith('replace_with_'));
 }
 
 export function isEmailVerificationRequired(): boolean {
-  if (process.env.REQUIRE_EMAIL_VERIFICATION === 'true') return true;
+  if (process.env.REQUIRE_EMAIL_VERIFICATION === 'true') {
+    if (process.env.NODE_ENV === 'production' && !isEmailProviderConfigured()) {
+      throw new HttpError(
+        503,
+        'REQUIRE_EMAIL_VERIFICATION=true requires RESEND_API_KEY to be configured in production.',
+      );
+    }
+    return true;
+  }
   if (process.env.REQUIRE_EMAIL_VERIFICATION === 'false') return false;
   return isEmailProviderConfigured();
 }

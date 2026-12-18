@@ -4,11 +4,14 @@ const ACCESS_COOKIE_NAME = 'ecotrack_access';
 const REFRESH_COOKIE_NAME = 'ecotrack_refresh';
 
 function getAuthSecret(): string | null {
-  return (
+  const secret =
     process.env.AUTH_SECRET ||
     process.env.JWT_ACCESS_SECRET ||
-    (process.env.NODE_ENV !== 'production' ? 'ecotrack_dev_auth_secret_change_in_prod' : null)
-  );
+    (process.env.NODE_ENV !== 'production' ? 'ecotrack_dev_auth_secret_change_in_prod' : null);
+  if (!secret || secret.startsWith('replace_with_')) {
+    return null;
+  }
+  return secret;
 }
 
 function base64UrlToUint8Array(input: string): Uint8Array {
@@ -77,29 +80,33 @@ export async function middleware(req: NextRequest) {
 
   if (accessToken) {
     const secret = getAuthSecret();
-    if (secret) {
-      const payload = await verifyHs256JwtEdge(accessToken, secret);
-      if (payload) {
-        const role = String(payload.role || '');
-        if (
-          pathname.startsWith('/admin') &&
-          role !== 'INSTITUTION_ADMIN' &&
-          role !== 'SUPER_ADMIN'
-        ) {
-          return NextResponse.redirect(new URL('/dashboard', req.url));
-        }
-        if (
-          pathname.startsWith('/partner') &&
-          role !== 'WASTE_PARTNER' &&
-          role !== 'SUPER_ADMIN'
-        ) {
-          return NextResponse.redirect(new URL('/dashboard', req.url));
-        }
-      } else if (!refreshToken) {
-        const loginUrl = new URL('/login', req.url);
-        loginUrl.searchParams.set('expired', '1');
-        return NextResponse.redirect(loginUrl);
+    if (!secret) {
+      return NextResponse.json(
+        { statusCode: 500, message: 'Server authentication secret is not configured' },
+        { status: 500 },
+      );
+    }
+    const payload = await verifyHs256JwtEdge(accessToken, secret);
+    if (payload) {
+      const role = String(payload.role || '');
+      if (
+        pathname.startsWith('/admin') &&
+        role !== 'INSTITUTION_ADMIN' &&
+        role !== 'SUPER_ADMIN'
+      ) {
+        return NextResponse.redirect(new URL('/dashboard', req.url));
       }
+      if (
+        pathname.startsWith('/partner') &&
+        role !== 'WASTE_PARTNER' &&
+        role !== 'SUPER_ADMIN'
+      ) {
+        return NextResponse.redirect(new URL('/dashboard', req.url));
+      }
+    } else if (!refreshToken) {
+      const loginUrl = new URL('/login', req.url);
+      loginUrl.searchParams.set('expired', '1');
+      return NextResponse.redirect(loginUrl);
     }
   }
 

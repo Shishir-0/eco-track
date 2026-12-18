@@ -34,7 +34,7 @@ const registerSchema = z.object({
 export async function POST(req: NextRequest) {
   try {
     const ip = getClientIp(req.headers);
-    enforceRateLimit(`register:${ip}`, 10, 15 * 60 * 1000);
+    await enforceRateLimit(`register:${ip}`, 10, 15 * 60 * 1000);
 
     const body = registerSchema.parse(await req.json());
     const email = body.email.trim().toLowerCase();
@@ -82,11 +82,17 @@ export async function POST(req: NextRequest) {
       if (isEmailProviderConfigured()) {
         const origin = (process.env.APP_URL || req.nextUrl.origin).replace(/\/$/, '');
         const verifyUrl = `${origin}/verify-email?token=${encodeURIComponent(rawVerificationToken)}`;
-        await sendTransactionalEmail({
+        const emailResult = await sendTransactionalEmail({
           to: user.email,
           subject: 'Verify your EcoTrack account',
           html: `<p>Welcome to EcoTrack, ${user.firstName}.</p><p>Click <a href="${verifyUrl}">here to verify your email</a> or paste token: <code>${rawVerificationToken}</code></p>`,
         });
+        if (!emailResult.sent) {
+          throw new HttpError(
+            502,
+            'Account created, but verification email could not be delivered. Please retry on /verify-email.',
+          );
+        }
       }
 
       return NextResponse.json(

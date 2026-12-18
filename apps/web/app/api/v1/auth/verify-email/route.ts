@@ -10,7 +10,7 @@ const verifySchema = z.object({ token: z.string().min(10) });
 
 export async function POST(req: NextRequest) {
   try {
-    enforceRateLimit(`verify-email:${getClientIp(req.headers)}`, 15, 15 * 60 * 1000);
+    await enforceRateLimit(`verify-email:${getClientIp(req.headers)}`, 15, 15 * 60 * 1000);
     const { token } = verifySchema.parse(await req.json());
     const user = await prisma.user.findFirst({
       where: { emailVerificationToken: hashOpaqueToken(token.trim()), deletedAt: null },

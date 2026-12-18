@@ -35,22 +35,35 @@ export class AuthController {
     private readonly configService: ConfigService,
   ) {}
 
-  private setRefreshCookie(res: Response, token: string, expiresAt: Date) {
-    const isSecure = this.configService.get<string>('COOKIE_SECURE') === 'true';
+  private shouldUseSecureCookie(req: Request): boolean {
+    const explicit = this.configService.get<string>('COOKIE_SECURE');
+    if (explicit === 'true') return true;
+    if (explicit === 'false') return false;
+    const forwardedProto = (req.headers['x-forwarded-proto'] as string | undefined)
+      ?.split(',')[0]
+      ?.trim()
+      ?.toLowerCase();
+    return (
+      req.secure ||
+      forwardedProto === 'https' ||
+      this.configService.get<string>('NODE_ENV') === 'production'
+    );
+  }
+
+  private setRefreshCookie(req: Request, res: Response, token: string, expiresAt: Date) {
     res.cookie(REFRESH_COOKIE_NAME, token, {
       httpOnly: true,
-      secure: isSecure,
+      secure: this.shouldUseSecureCookie(req),
       sameSite: 'lax',
       path: '/api/v1/auth',
       expires: expiresAt,
     });
   }
 
-  private clearRefreshCookie(res: Response) {
-    const isSecure = this.configService.get<string>('COOKIE_SECURE') === 'true';
+  private clearRefreshCookie(req: Request, res: Response) {
     res.clearCookie(REFRESH_COOKIE_NAME, {
       httpOnly: true,
-      secure: isSecure,
+      secure: this.shouldUseSecureCookie(req),
       sameSite: 'lax',
       path: '/api/v1/auth',
     });
@@ -86,7 +99,7 @@ export class AuthController {
       userAgent: req.headers['user-agent'],
       ipAddress: req.ip,
     });
-    this.setRefreshCookie(res, result.refreshToken, result.refreshExpiresAt);
+    this.setRefreshCookie(req, res, result.refreshToken, result.refreshExpiresAt);
     return {
       accessToken: result.accessToken,
       user: result.user,
@@ -103,7 +116,7 @@ export class AuthController {
       userAgent: req.headers['user-agent'],
       ipAddress: req.ip,
     });
-    this.setRefreshCookie(res, result.refreshToken, result.refreshExpiresAt);
+    this.setRefreshCookie(req, res, result.refreshToken, result.refreshExpiresAt);
     return {
       accessToken: result.accessToken,
       user: result.user,
@@ -120,7 +133,7 @@ export class AuthController {
     @CurrentUser() user: RequestUser | null,
   ) {
     const rawCookie = (req.cookies as Record<string, string> | undefined)?.[REFRESH_COOKIE_NAME];
-    this.clearRefreshCookie(res);
+    this.clearRefreshCookie(req, res);
     return this.authService.logout(rawCookie, user?.id);
   }
 

@@ -20,11 +20,11 @@ const loginSchema = z.object({
 export async function POST(req: NextRequest) {
   try {
     const ip = getClientIp(req.headers);
-    enforceRateLimit(`login:${ip}`, 20, 15 * 60 * 1000);
+    await enforceRateLimit(`login:${ip}`, 20, 15 * 60 * 1000);
 
     const body = loginSchema.parse(await req.json());
     const email = body.email.trim().toLowerCase();
-    enforceRateLimit(`login:${email}`, 12, 15 * 60 * 1000);
+    await enforceRateLimit(`login:${email}`, 12, 15 * 60 * 1000);
 
     const user = await prisma.user.findUnique({
       where: { email },
