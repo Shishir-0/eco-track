@@ -77,7 +77,9 @@ Configure environment variables separately across Vercel's **Development**, **Pr
 | `CLOUDINARY_API_SECRET` | Optional if `STORAGE_PROVIDER=local` | Preview/staging Cloudinary API secret | Production Cloudinary API secret | Server-only secret |
 | `QSTASH_TOKEN` | Optional (leave empty locally) | Optional Upstash QStash token | Optional Upstash QStash token | Enables serverless async notification publish |
 | `RESEND_API_KEY` | Optional (leave empty locally) | Optional Resend API key | Optional Resend API key | Transactional email delivery |
+| `REQUIRE_EMAIL_VERIFICATION` | `false` | `false` (or `true` with Resend) | `true` (when Resend configured) | Enforces email verification before sign-in |
 | `ENABLE_DEMO_SEED` | `true` | `false` (or `true` only on isolated staging DB) | `false` | Must be `false` in Production so demo accounts are never seeded |
+| `NEXT_PUBLIC_SHOW_DEMO_LOGIN` | `true` | `false` | `false` | Controls whether demo quick-fill buttons appear on `/login` |
 
 ### Optional Additional Variables
 - **QStash Webhook Verification & Endpoint**: `QSTASH_URL` (defaults to `https://qstash.upstash.io/v2/publish`), `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY`

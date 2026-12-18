@@ -1,12 +1,23 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { UserRole } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { z } from 'zod';
 import { writeAuditLog } from '@/lib/server/audit';
-import { hashOpaqueToken, serializeUser } from '@/lib/server/auth';
-import { handleRouteError, HttpError, jsonOk } from '@/lib/server/http';
+import {
+  hashOpaqueToken,
+  issueSessionTokens,
+  serializeUser,
+  setAuthCookies,
+} from '@/lib/server/auth';
+import {
+  isEmailProviderConfigured,
+  isEmailVerificationRequired,
+  sendTransactionalEmail,
+} from '@/lib/server/email';
+import { handleRouteError, HttpError } from '@/lib/server/http';
 import { hashPassword } from '@/lib/server/password';
 import { prisma } from '@/lib/server/prisma';
+import { enforceRateLimit, getClientIp } from '@/lib/server/rate-limit';
 
 const registerSchema = z.object({
   email: z.string().email(),
@@ -22,6 +33,9 @@ const registerSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req.headers);
+    enforceRateLimit(`register:${ip}`, 10, 15 * 60 * 1000);
+
     const body = registerSchema.parse(await req.json());
     const email = body.email.trim().toLowerCase();
 
@@ -31,6 +45,7 @@ export async function POST(req: NextRequest) {
     }
 
     const passwordHash = await hashPassword(body.password);
+    const requiresEmailVerification = isEmailVerificationRequired();
     const rawVerificationToken = randomBytes(24).toString('hex');
 
     const user = await prisma.user.create({
@@ -40,8 +55,10 @@ export async function POST(req: NextRequest) {
         firstName: body.firstName.trim(),
         lastName: body.lastName.trim(),
         role: UserRole.USER,
-        isEmailVerified: false,
-        emailVerificationToken: hashOpaqueToken(rawVerificationToken),
+        isEmailVerified: !requiresEmailVerification,
+        emailVerificationToken: requiresEmailVerification
+          ? hashOpaqueToken(rawVerificationToken)
+          : null,
         timezone: body.timezone || 'Asia/Kolkata',
         notificationPreference: { create: {} },
       },
@@ -58,18 +75,49 @@ export async function POST(req: NextRequest) {
       action: 'AUTH_REGISTER',
       entityType: 'User',
       entityId: user.id,
+      ipAddress: ip,
     });
 
-    return jsonOk(
+    if (requiresEmailVerification) {
+      if (isEmailProviderConfigured()) {
+        const origin = (process.env.APP_URL || req.nextUrl.origin).replace(/\/$/, '');
+        const verifyUrl = `${origin}/verify-email?token=${encodeURIComponent(rawVerificationToken)}`;
+        await sendTransactionalEmail({
+          to: user.email,
+          subject: 'Verify your EcoTrack account',
+          html: `<p>Welcome to EcoTrack, ${user.firstName}.</p><p>Click <a href="${verifyUrl}">here to verify your email</a> or paste token: <code>${rawVerificationToken}</code></p>`,
+        });
+      }
+
+      return NextResponse.json(
+        {
+          message: 'Registration successful. Please verify your email to continue.',
+          requiresEmailVerification: true,
+          user: serializeUser(user),
+          ...(process.env.NODE_ENV !== 'production'
+            ? { devVerificationToken: rawVerificationToken }
+            : {}),
+        },
+        { status: 201 },
+      );
+    }
+
+    // No external email provider configured: authenticate session immediately so onboarding proceeds smoothly
+    const tokens = await issueSessionTokens(user, {
+      userAgent: req.headers.get('user-agent'),
+      ipAddress: ip,
+    });
+    const res = NextResponse.json(
       {
-        message: 'Registration successful. Please verify your email to continue.',
+        message: 'Registration successful. Redirecting to onboarding setup.',
+        requiresEmailVerification: false,
+        accessToken: tokens.accessToken,
         user: serializeUser(user),
-        ...(process.env.NODE_ENV !== 'production'
-          ? { devVerificationToken: rawVerificationToken }
-          : {}),
       },
-      201,
+      { status: 201 },
     );
+    setAuthCookies(res, req, tokens.accessToken, tokens.rawRefreshToken, tokens.expiresAt);
+    return res;
   } catch (err) {
     return handleRouteError(err, '/api/v1/auth/register');
   }

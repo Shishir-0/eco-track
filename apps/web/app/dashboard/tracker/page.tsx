@@ -49,6 +49,8 @@ export default function ConsumptionTrackerPage() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -74,6 +76,8 @@ export default function ConsumptionTrackerPage() {
     try {
       const qs = new URLSearchParams({ page: String(page), limit: '10' });
       if (categoryFilter) qs.set('category', categoryFilter);
+      if (startDate) qs.set('startDate', new Date(`${startDate}T00:00:00`).toISOString());
+      if (endDate) qs.set('endDate', new Date(`${endDate}T23:59:59.999`).toISOString());
       if (search.trim()) qs.set('search', search.trim());
 
       const [prodList, logRes, sumRes] = await Promise.all([
@@ -83,7 +87,7 @@ export default function ConsumptionTrackerPage() {
       ]);
 
       setProducts(prodList);
-      if (!productId && prodList.length > 0) setProductId(prodList[0].id);
+      setProductId((prev) => prev || (prodList[0]?.id ?? ''));
       setLogs(logRes.items);
       setTotalPages(logRes.meta.totalPages);
       setSummary(sumRes);
@@ -96,7 +100,7 @@ export default function ConsumptionTrackerPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, categoryFilter, search, productId, toast]);
+  }, [page, categoryFilter, startDate, endDate, search, toast]);
 
   useEffect(() => {
     loadAll();
@@ -304,7 +308,7 @@ export default function ConsumptionTrackerPage() {
                 />
               </div>
               <Select
-                className="sm:w-48"
+                className="sm:w-44"
                 value={categoryFilter}
                 onChange={(e) => {
                   setCategoryFilter(e.target.value);
@@ -318,6 +322,26 @@ export default function ConsumptionTrackerPage() {
                   </option>
                 ))}
               </Select>
+              <Input
+                type="date"
+                aria-label="Filter from date"
+                className="sm:w-36"
+                value={startDate}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  setPage(1);
+                }}
+              />
+              <Input
+                type="date"
+                aria-label="Filter to date"
+                className="sm:w-36"
+                value={endDate}
+                onChange={(e) => {
+                  setEndDate(e.target.value);
+                  setPage(1);
+                }}
+              />
             </div>
           </CardHeader>
 

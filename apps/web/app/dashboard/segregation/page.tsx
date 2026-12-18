@@ -81,9 +81,17 @@ export default function SegregationPage() {
 
   const handleQuizSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (quizQuestions.some((q) => answers[q.id] === undefined)) {
+      toast({
+        title: 'Answer all questions',
+        description: 'Select an option for each quiz question before submitting.',
+        variant: 'error',
+      });
+      return;
+    }
     const payload = quizQuestions.map((q) => ({
       questionId: q.id,
-      selectedIndex: answers[q.id] ?? 0,
+      selectedIndex: answers[q.id],
     }));
     try {
       const res = await apiFetch<NonNullable<typeof quizResult>>('/segregation/quiz/submit', {
@@ -320,7 +328,7 @@ export default function SegregationPage() {
                             <input
                               type="radio"
                               name={`q-${q.id}`}
-                              checked={(answers[q.id] ?? 0) === optIdx}
+                              checked={answers[q.id] === optIdx}
                               onChange={() =>
                                 setAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
                               }

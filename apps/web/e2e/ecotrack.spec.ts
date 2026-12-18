@@ -1,35 +1,21 @@
-import { createHash } from 'crypto';
-import * as fs from 'fs';
-import * as path from 'path';
-import { PrismaClient } from '@prisma/client';
 import { test, expect } from '@playwright/test';
 
-function ensureDatabaseUrl() {
-  if (process.env.DATABASE_URL) return;
-  const candidates = [
-    path.resolve(__dirname, '../.env.local'),
-    path.resolve(__dirname, '../.env'),
-    path.resolve(__dirname, '../../../.env'),
-  ];
-  for (const file of candidates) {
-    if (!fs.existsSync(file)) continue;
-    const match = fs.readFileSync(file, 'utf8').match(/^DATABASE_URL=["']?(.+?)["']?$/m);
-    if (match?.[1]) {
-      process.env.DATABASE_URL = match[1];
-      return;
-    }
-  }
-}
-
-test.describe('EcoTrack End-to-End Sustainability Lifecycle', () => {
-  test('Public landing page, registration, onboarding, consumption tracking, alternatives, waste report, admin verification, partner collection & analytics', async ({
+test.describe('EcoTrack Full Authentication, RBAC & Sustainability E2E Suite', () => {
+  test('Protected route redirect, registration, duplicate registration, invalid/valid login, refresh persistence, logout, RBAC, consumption CRUD, waste report, partner collection & Super Admin', async ({
     page,
   }) => {
-    // 1. Public Website
+    // 1. Protected page without login -> redirected to /login
+    await page.goto('/dashboard');
+    await page.waitForURL(/\/login/);
+
+    await page.goto('/admin/dashboard');
+    await page.waitForURL(/\/login/);
+
+    // 2. Public Website
     await page.goto('/');
     await expect(page.getByText('Track Your Plastic. Transform Your Impact.')).toBeVisible();
 
-    // 2. Register new user
+    // 3. New user registration -> immediate authenticated onboarding when email provider is not configured
     const uniqueEmail = `e2e.${Date.now()}@greenvalley.edu`;
     await page.goto('/register');
     await page.getByPlaceholder('Maya', { exact: true }).fill('Kiran');
@@ -38,58 +24,89 @@ test.describe('EcoTrack End-to-End Sustainability Lifecycle', () => {
     await page.getByPlaceholder(/At least 8 chars/i).fill('EcoTest!2026');
     await page.getByRole('button', { name: 'Register Account' }).click();
 
-    // 3. Verify Email (auto-filled in dev; seed test token when NODE_ENV=production omits devVerificationToken)
-    await page.waitForURL(/\/verify-email/);
-    const tokenInput = page.getByPlaceholder('Paste verification token');
-    if (!(await tokenInput.inputValue())) {
-      ensureDatabaseUrl();
-      const prisma = new PrismaClient();
-      try {
-        const rawToken = 'e2e-verify-token';
-        const tokenHash = createHash('sha256').update(rawToken).digest('hex');
-        await prisma.user.update({
-          where: { email: uniqueEmail },
-          data: { emailVerificationToken: tokenHash },
-        });
-        await tokenInput.fill(rawToken);
-      } finally {
-        await prisma.$disconnect();
-      }
-    }
-    await page.getByRole('button', { name: 'Verify Email' }).click();
-    await expect(page.getByRole('heading', { name: 'Email Verified' })).toBeVisible();
-    await page.getByRole('button', { name: 'Continue to Sign In' }).click();
-
-    // 4. Login & Complete Onboarding
-    await page.waitForURL(/\/login/);
-    await page.getByPlaceholder('you@institution.edu').fill(uniqueEmail);
-    await page.getByPlaceholder('••••••••').fill('EcoTest!2026');
-    await page.getByRole('button', { name: 'Sign In' }).click();
-
     await page.waitForURL(/\/onboarding/);
     await page.getByRole('button', { name: /Complete Setup/i }).click();
     await page.waitForURL(/\/dashboard/);
     await expect(page.getByRole('heading', { name: /Welcome back, Kiran/i })).toBeVisible();
 
-    // 5. Record Plastic Consumption & Verify Dashboard updates
+    // Verify no JWT stored in localStorage or sessionStorage
+    const storageTokens = await page.evaluate(() => ({
+      local: Object.keys(localStorage).filter((k) => k.toLowerCase().includes('token')),
+      session: Object.keys(sessionStorage).filter((k) => k.toLowerCase().includes('token')),
+    }));
+    expect(storageTokens.local).toHaveLength(0);
+    expect(storageTokens.session).toHaveLength(0);
+
+    // 4. Page refresh -> session persists via HttpOnly cookie
+    await page.reload();
+    await page.waitForURL(/\/dashboard/);
+    await expect(page.getByRole('heading', { name: /Welcome back, Kiran/i })).toBeVisible();
+
+    // 5. Role-based access control: USER cannot access /admin/dashboard or /api/v1/admin/dashboard
+    await page.goto('/admin/dashboard');
+    await page.waitForURL(/\/dashboard/);
+    const adminApiRes = await page.evaluate(async () => {
+      const r = await fetch('/api/v1/admin/dashboard', { credentials: 'include' });
+      return r.status;
+    });
+    expect(adminApiRes).toBe(403);
+
+    // 6. Logout -> session invalidated, protected route redirects to /login
+    await page.getByRole('button', { name: 'Sign Out' }).click();
+    await page.waitForURL(/\/login/);
+    await page.goto('/dashboard');
+    await page.waitForURL(/\/login/);
+
+    // 7. Duplicate registration -> proper 409 error
+    await page.goto('/register');
+    await page.getByPlaceholder('Maya', { exact: true }).fill('Kiran');
+    await page.getByPlaceholder('Sharma').fill('Verma');
+    await page.getByPlaceholder('maya@institution.edu').fill(uniqueEmail);
+    await page.getByPlaceholder(/At least 8 chars/i).fill('EcoTest!2026');
+    await page.getByRole('button', { name: 'Register Account' }).click();
+    await expect(page.getByText(/already exists/i)).toBeVisible();
+
+    // 8. Invalid login rejected, then valid login succeeds
+    await page.goto('/login');
+    await page.getByPlaceholder('you@institution.edu').fill(uniqueEmail);
+    await page.getByPlaceholder('••••••••').fill('WrongPass123');
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await expect(page.getByText(/Invalid email or password/i)).toBeVisible();
+
+    await page.getByPlaceholder('••••••••').fill('EcoTest!2026');
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await page.waitForURL(/\/dashboard/);
+
+    // 9. Consumption CRUD (Add, Edit, Delete)
     await page.goto('/dashboard/tracker');
+    await page.getByPlaceholder(/Optional context/i).fill('E2E initial note');
     await page.getByRole('button', { name: 'Save Entry' }).click();
     await expect(page.getByText('Consumption logged')).toBeVisible();
 
+    // Edit record
+    await page.getByRole('button', { name: 'Edit record' }).first().click();
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByText('Record updated')).toBeVisible();
+
+    // Delete record
+    await page.getByRole('button', { name: 'Delete record' }).first().click();
+    await page.getByRole('button', { name: 'Confirm Delete' }).click();
+    await expect(page.getByText('Record deleted')).toBeVisible();
+
+    // Re-add one entry for dashboard & recommendation checks
+    await page.getByRole('button', { name: 'Save Entry' }).click();
+    await expect(page.getByText('Consumption logged')).toBeVisible();
     await page.goto('/dashboard');
     await expect(page.getByText(/Items Consumed/i)).toBeVisible();
 
-    // 6. Receive Recommendations & Adopt an Alternative
+    // 10. Alternatives & Waste Report
     await page.goto('/dashboard/alternatives');
-    const adoptBtn = page.getByRole('button', { name: 'Mark as Adopted' }).first();
-    await adoptBtn.click();
+    await page.getByRole('button', { name: 'Mark as Adopted' }).first().click();
     await expect(page.getByText('Alternative adopted')).toBeVisible();
 
-    // 7. Submit Waste Report
     await page.goto('/dashboard/report-waste');
     const uniqueReportDesc = `E2E Overflowing bottle bin ${Date.now()}`;
     await page.getByPlaceholder(/Describe the plastic waste/i).fill(uniqueReportDesc);
-    // Offset coordinates across a ~10km span to avoid 35m duplicate-report collisions across runs
     const lat = (12.90 + Math.random() * 0.09).toFixed(5);
     const lng = (77.50 + Math.random() * 0.09).toFixed(5);
     await page.getByLabel('Latitude').fill(lat);
@@ -97,7 +114,7 @@ test.describe('EcoTrack End-to-End Sustainability Lifecycle', () => {
     await page.getByRole('button', { name: 'Submit Waste Report' }).click();
     await expect(page.getByText('Waste report submitted')).toBeVisible();
 
-    // 8. Sign out & Login as Institution Admin to verify report and assign partner
+    // 11. Admin verifies report & dispatches partner
     await page.getByRole('button', { name: 'Sign Out' }).click();
     await page.waitForURL(/\/login/);
     await page.getByRole('button', { name: /Institution Admin/i }).click();
@@ -113,7 +130,7 @@ test.describe('EcoTrack End-to-End Sustainability Lifecycle', () => {
     await page.getByRole('button', { name: 'Dispatch Assignment' }).click();
     await expect(page.getByText(/Collection partner assigned/i)).toBeVisible();
 
-    // 9. Login as Waste Partner and complete collection with evidence
+    // 12. Waste Partner accepts & submits collection evidence
     await page.getByRole('button', { name: 'Sign Out' }).click();
     await page.waitForURL(/\/login/);
     await page.getByRole('button', { name: /Waste Partner/i }).click();
@@ -131,7 +148,7 @@ test.describe('EcoTrack End-to-End Sustainability Lifecycle', () => {
     await page.getByRole('button', { name: 'Submit Evidence' }).click();
     await expect(page.getByText(/Collection evidence submitted/i)).toBeVisible();
 
-    // 10. Admin verifies collection evidence & checks analytics
+    // 13. Admin verifies collection evidence & Super Admin accesses dashboard cleanly
     await page.getByRole('button', { name: 'Sign Out' }).click();
     await page.waitForURL(/\/login/);
     await page.getByRole('button', { name: /Institution Admin/i }).click();
@@ -142,7 +159,11 @@ test.describe('EcoTrack End-to-End Sustainability Lifecycle', () => {
     await page.getByRole('button', { name: 'Verify Collection Evidence' }).first().click();
     await expect(page.getByText(/Collection verified/i)).toBeVisible();
 
-    await page.goto('/admin/dashboard');
+    await page.getByRole('button', { name: 'Sign Out' }).click();
+    await page.waitForURL(/\/login/);
+    await page.getByRole('button', { name: /Super Admin/i }).click();
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await page.waitForURL(/\/admin\/dashboard/);
     await expect(page.getByText(/Verified Collected Waste/i)).toBeVisible();
   });
 

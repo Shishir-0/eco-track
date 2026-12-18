@@ -15,10 +15,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { EmptyState, Skeleton } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
-import { apiFetch, ApiError, getAccessToken, resolveApiMediaUrl } from '@/services/api-client';
+import { apiFetch, ApiError, apiUpload, resolveApiMediaUrl } from '@/services/api-client';
 import { formatLocalDateTime } from '@/lib/utils';
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
 export default function ReportWastePage() {
   const { toast } = useToast();
@@ -76,20 +74,7 @@ export default function ReportWastePage() {
     if (!file) return;
     setUploading(true);
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const token = getAccessToken();
-      const res = await fetch(`${API_BASE}/uploads/image?purpose=WASTE_REPORT`, {
-        method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        credentials: 'include',
-        body: formData,
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.message || 'Upload failed');
-      }
-      const data = (await res.json()) as { url: string };
+      const data = await apiUpload<{ url: string }>('/uploads/image?purpose=WASTE_REPORT', file);
       setPhotoUrl(data.url);
       toast({ title: 'Photo uploaded', variant: 'success' });
     } catch (err) {

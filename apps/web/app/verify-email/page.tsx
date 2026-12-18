@@ -15,8 +15,10 @@ function VerifyEmailInner() {
   const router = useRouter();
   const { toast } = useToast();
   const [token, setToken] = useState(searchParams.get('token') ?? '');
+  const [email, setEmail] = useState(searchParams.get('email') ?? '');
   const [verified, setVerified] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,7 +30,11 @@ function VerifyEmailInner() {
         skipAuthRetry: true,
       });
       setVerified(true);
-      toast({ title: 'Email verified', description: 'You can now sign in and complete onboarding.', variant: 'success' });
+      toast({
+        title: 'Email verified',
+        description: 'You can now sign in and complete onboarding.',
+        variant: 'success',
+      });
     } catch (err) {
       toast({
         title: 'Verification failed',
@@ -37,6 +43,36 @@ function VerifyEmailInner() {
       });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResend = async () => {
+    if (!email.trim()) {
+      toast({ title: 'Enter your email address to resend', variant: 'error' });
+      return;
+    }
+    setResending(true);
+    try {
+      const res = await apiFetch<{ message: string; devVerificationToken?: string }>(
+        '/auth/resend-verification',
+        {
+          method: 'POST',
+          body: JSON.stringify({ email: email.trim() }),
+          skipAuthRetry: true,
+        },
+      );
+      if (res.devVerificationToken) {
+        setToken(res.devVerificationToken);
+      }
+      toast({ title: 'Verification requested', description: res.message, variant: 'success' });
+    } catch (err) {
+      toast({
+        title: 'Could not resend',
+        description: err instanceof ApiError ? err.message : 'Error',
+        variant: 'error',
+      });
+    } finally {
+      setResending(false);
     }
   };
 
@@ -60,25 +96,43 @@ function VerifyEmailInner() {
             </Button>
           </div>
         ) : (
-          <form onSubmit={handleVerify} className="mt-4 space-y-4">
-            <p className="text-sm text-ink-secondary">
-              Enter your verification token below to activate your account.
-            </p>
-            <Input
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="Paste verification token"
-              required
-            />
-            <Button type="submit" className="w-full" loading={loading}>
-              Verify Email
-            </Button>
+          <div className="mt-4 space-y-4">
+            <form onSubmit={handleVerify} className="space-y-4">
+              <p className="text-sm text-ink-secondary">
+                Enter your verification token below to activate your account.
+              </p>
+              <Input
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                placeholder="Paste verification token"
+                required
+              />
+              <Button type="submit" className="w-full" loading={loading}>
+                Verify Email
+              </Button>
+            </form>
+
+            <div className="border-t border-surface-border pt-4">
+              <p className="mb-2 text-xs text-ink-muted">Need a fresh verification email?</p>
+              <div className="flex gap-2">
+                <Input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="your@email.edu"
+                />
+                <Button type="button" variant="outline" onClick={handleResend} loading={resending}>
+                  Resend
+                </Button>
+              </div>
+            </div>
+
             <p className="text-center text-xs text-ink-muted">
               <Link href="/login" className="text-emerald-700 hover:underline">
                 Back to sign in
               </Link>
             </p>
-          </form>
+          </div>
         )}
       </CardContent>
     </Card>

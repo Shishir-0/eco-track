@@ -2,10 +2,11 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
+import { UserRole } from '@ecotrack/shared';
 import { AppShell } from '@/components/layout/app-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { Input, Select } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/hooks/use-auth';
 import { apiFetch, ApiError } from '@/services/api-client';
@@ -17,18 +18,38 @@ interface DepartmentRow {
   _count: { userInstitutions: number };
 }
 
+interface InstitutionOption {
+  id: string;
+  name: string;
+}
+
 export default function AdminDepartmentsPage() {
   const { user } = useAuth();
   const { toast } = useToast();
+  const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
+  const [selectedInstId, setSelectedInstId] = useState('');
   const [departments, setDepartments] = useState<DepartmentRow[]>([]);
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
 
+  useEffect(() => {
+    if (user?.institutionId) {
+      setSelectedInstId(user.institutionId);
+    } else if (user?.role === UserRole.SUPER_ADMIN) {
+      apiFetch<InstitutionOption[]>('/institutions')
+        .then((list) => {
+          setInstitutions(list);
+          if (list.length > 0) setSelectedInstId((prev) => prev || list[0].id);
+        })
+        .catch(() => {});
+    }
+  }, [user]);
+
   const load = useCallback(async () => {
-    if (!user?.institutionId) return;
-    const res = await apiFetch<DepartmentRow[]>(`/institutions/${user.institutionId}/departments`);
+    if (!selectedInstId) return;
+    const res = await apiFetch<DepartmentRow[]>(`/institutions/${selectedInstId}/departments`);
     setDepartments(res);
-  }, [user?.institutionId]);
+  }, [selectedInstId]);
 
   useEffect(() => {
     load();
@@ -36,9 +57,9 @@ export default function AdminDepartmentsPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user?.institutionId) return;
+    if (!selectedInstId) return;
     try {
-      await apiFetch(`/institutions/${user.institutionId}/departments`, {
+      await apiFetch(`/institutions/${selectedInstId}/departments`, {
         method: 'POST',
         body: JSON.stringify({ name, code }),
       });
@@ -56,8 +77,8 @@ export default function AdminDepartmentsPage() {
   };
 
   const handleDelete = async (deptId: string) => {
-    if (!user?.institutionId) return;
-    await apiFetch(`/institutions/${user.institutionId}/departments/${deptId}`, {
+    if (!selectedInstId) return;
+    await apiFetch(`/institutions/${selectedInstId}/departments/${deptId}`, {
       method: 'DELETE',
     });
     toast({ title: 'Department deleted', variant: 'success' });
@@ -67,7 +88,22 @@ export default function AdminDepartmentsPage() {
   return (
     <AppShell portal="admin">
       <div className="space-y-6">
-        <h1 className="text-2xl font-bold tracking-tight text-ink">Department Management</h1>
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <h1 className="text-2xl font-bold tracking-tight text-ink">Department Management</h1>
+          {user?.role === UserRole.SUPER_ADMIN && institutions.length > 0 && (
+            <Select
+              className="sm:w-72"
+              value={selectedInstId}
+              onChange={(e) => setSelectedInstId(e.target.value)}
+            >
+              {institutions.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </div>
 
         <Card>
           <CardHeader>

@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
     requireRoles(user, [UserRole.INSTITUTION_ADMIN, UserRole.SUPER_ADMIN]);
 
     const sp = req.nextUrl.searchParams;
-    const institutionId = resolveAnalyticsInstitutionId(user, sp.get('institutionId'));
+    const institutionId = await resolveAnalyticsInstitutionId(user, sp.get('institutionId'));
     const days = parseDaysParam(sp.get('days'));
 
     const data = await getInstitutionImpactAnalytics(institutionId, days);

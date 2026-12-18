@@ -14,12 +14,15 @@ import {
   Bar,
 } from 'recharts';
 import { Download, FileSpreadsheet, FileText } from 'lucide-react';
+import { UserRole } from '@ecotrack/shared';
 import { AppShell } from '@/components/layout/app-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Select } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
+import { useAuth } from '@/hooks/use-auth';
 import { apiDownload, apiFetch } from '@/services/api-client';
 import { formatWeight } from '@/lib/utils';
 
@@ -55,20 +58,33 @@ export interface InstitutionAnalyticsPayload {
 }
 
 export default function AdminDashboardPage() {
+  const { user } = useAuth();
   const { toast } = useToast();
   const [days, setDays] = useState(30);
+  const [institutions, setInstitutions] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedInstId, setSelectedInstId] = useState('');
   const [data, setData] = useState<InstitutionAnalyticsPayload | null>(null);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (user?.role === UserRole.SUPER_ADMIN) {
+      apiFetch<Array<{ id: string; name: string }>>('/institutions')
+        .then(setInstitutions)
+        .catch(() => {});
+    }
+  }, [user?.role]);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiFetch<InstitutionAnalyticsPayload>(`/admin/dashboard?days=${days}`);
+      const qs = new URLSearchParams({ days: String(days) });
+      if (selectedInstId) qs.set('institutionId', selectedInstId);
+      const res = await apiFetch<InstitutionAnalyticsPayload>(`/admin/dashboard?${qs}`);
       setData(res);
     } finally {
       setLoading(false);
     }
-  }, [days]);
+  }, [days, selectedInstId]);
 
   useEffect(() => {
     load();
@@ -100,6 +116,19 @@ export default function AdminDashboardPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {user?.role === UserRole.SUPER_ADMIN && institutions.length > 0 && (
+              <Select
+                className="h-8 w-56 text-xs"
+                value={selectedInstId || data?.institution?.id || ''}
+                onChange={(e) => setSelectedInstId(e.target.value)}
+              >
+                {institutions.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.name}
+                  </option>
+                ))}
+              </Select>
+            )}
             {[7, 30, 90].map((d) => (
               <Button
                 key={d}

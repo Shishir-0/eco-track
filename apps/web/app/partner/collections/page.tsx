@@ -11,11 +11,9 @@ import { Input, Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { EmptyState, Skeleton } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
-import { apiFetch, ApiError, getAccessToken } from '@/services/api-client';
+import { apiFetch, ApiError, apiUpload } from '@/services/api-client';
 import { formatLocalDateTime } from '@/lib/utils';
 import type { PartnerAssignment } from '../dashboard/page';
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
 export default function PartnerCollectionsPage() {
   const { toast } = useToast();
@@ -79,21 +77,19 @@ export default function PartnerCollectionsPage() {
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const formData = new FormData();
-    formData.append('file', file);
-    const token = getAccessToken();
-    const res = await fetch(`${API_BASE}/uploads/image?purpose=COLLECTION_EVIDENCE`, {
-      method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: 'include',
-      body: formData,
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { url: string };
+    try {
+      const data = await apiUpload<{ url: string }>(
+        '/uploads/image?purpose=COLLECTION_EVIDENCE',
+        file,
+      );
       setEvidencePhotoUrl(data.url);
       toast({ title: 'Evidence photo uploaded', variant: 'success' });
-    } else {
-      toast({ title: 'Photo upload failed', variant: 'error' });
+    } catch (err) {
+      toast({
+        title: 'Photo upload failed',
+        description: err instanceof Error ? err.message : 'Unable to upload image',
+        variant: 'error',
+      });
     }
   };
 
@@ -248,7 +244,7 @@ export default function PartnerCollectionsPage() {
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-surface-border px-3 py-2 text-xs font-medium text-ink hover:bg-surface-muted">
               <Camera className="h-4 w-4 text-emerald-700" />
               {evidencePhotoUrl ? 'Evidence Photo Attached ✓' : 'Upload Weighbridge / Pickup Photo'}
-              <input type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
+              <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handlePhotoUpload} />
             </label>
           </div>
           <div>

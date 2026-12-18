@@ -77,7 +77,7 @@ export function AppShell({
   portal: 'user' | 'admin' | 'partner';
   children: React.ReactNode;
 }) {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, sessionExpired, loggingOut, logout } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -100,7 +100,12 @@ export function AppShell({
 
   useEffect(() => {
     if (!loading && !user) {
-      router.replace('/login');
+      const target = loggingOut
+        ? '/login'
+        : sessionExpired
+          ? '/login?expired=1'
+          : `/login?next=${encodeURIComponent(pathname)}`;
+      router.replace(target);
       return;
     }
     if (!loading && user) {
@@ -118,7 +123,7 @@ export function AppShell({
       }
       loadNotifications();
     }
-  }, [loading, user, portal, pathname, router, loadNotifications]);
+  }, [loading, user, sessionExpired, loggingOut, portal, pathname, router, loadNotifications]);
 
   const markRead = async (id: string) => {
     await apiFetch(`/notifications/${id}/read`, { method: 'PATCH' });
@@ -215,7 +220,7 @@ export function AppShell({
           type="button"
           onClick={async () => {
             await logout();
-            router.push('/login');
+            router.replace('/login');
           }}
           className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
         >

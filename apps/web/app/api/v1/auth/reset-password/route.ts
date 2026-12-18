@@ -5,6 +5,7 @@ import { hashOpaqueToken } from '@/lib/server/auth';
 import { handleRouteError, HttpError, jsonOk } from '@/lib/server/http';
 import { hashPassword } from '@/lib/server/password';
 import { prisma } from '@/lib/server/prisma';
+import { enforceRateLimit, getClientIp } from '@/lib/server/rate-limit';
 
 const schema = z.object({
   token: z.string().min(10),
@@ -17,6 +18,7 @@ const schema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
+    enforceRateLimit(`reset-pw:${getClientIp(req.headers)}`, 10, 15 * 60 * 1000);
     const body = schema.parse(await req.json());
     const resetRecord = await prisma.passwordResetToken.findUnique({
       where: { tokenHash: hashOpaqueToken(body.token.trim()) },

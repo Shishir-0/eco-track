@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
+import { useAuth } from '@/hooks/use-auth';
 import { apiFetch, ApiError } from '@/services/api-client';
 
 interface AdminUserRow {
@@ -27,6 +28,7 @@ interface AdminUserRow {
 }
 
 export default function AdminUsersPage() {
+  const { user: currentUser } = useAuth();
   const { toast } = useToast();
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [search, setSearch] = useState('');
@@ -66,6 +68,29 @@ export default function AdminUsersPage() {
       });
     }
   };
+
+  const changeRole = async (u: AdminUserRow, nextRole: UserRole) => {
+    if (nextRole === u.role) return;
+    try {
+      await apiFetch(`/admin/users/${u.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role: nextRole }),
+      });
+      toast({ title: `Role updated to ${nextRole}`, variant: 'success' });
+      load();
+    } catch (err) {
+      toast({
+        title: 'Role change failed',
+        description: err instanceof ApiError ? err.message : 'Error',
+        variant: 'error',
+      });
+    }
+  };
+
+  const assignableRoles =
+    currentUser?.role === UserRole.SUPER_ADMIN
+      ? Object.values(UserRole)
+      : [UserRole.USER, UserRole.INSTITUTION_ADMIN, UserRole.WASTE_PARTNER];
 
   return (
     <AppShell portal="admin">
@@ -116,33 +141,56 @@ export default function AdminUsersPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-border">
-                    {users.map((u) => (
-                      <tr key={u.id}>
-                        <td className="py-3 pr-4">
-                          <p className="font-medium text-ink">
-                            {u.firstName} {u.lastName}
-                          </p>
-                          <p className="text-xs text-ink-muted">{u.email}</p>
-                        </td>
-                        <td className="py-3 pr-4">
-                          <Badge>{u.role}</Badge>
-                        </td>
-                        <td className="py-3 pr-4 text-xs text-ink-secondary">
-                          {u.userInstitutions[0]?.department?.name ?? '—'}
-                        </td>
-                        <td className="py-3 pr-4 tabular-nums">{u.sustainabilityPoints}</td>
-                        <td className="py-3 pr-4">
-                          <Badge tone={u.isActive ? 'emerald' : 'red'}>
-                            {u.isActive ? 'Active' : 'Inactive'}
-                          </Badge>
-                        </td>
-                        <td className="py-3 text-right">
-                          <Button size="sm" variant="outline" onClick={() => toggleActive(u)}>
-                            {u.isActive ? 'Deactivate' : 'Activate'}
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
+                    {users.map((u) => {
+                      const isSelf = u.id === currentUser?.id;
+                      return (
+                        <tr key={u.id}>
+                          <td className="py-3 pr-4">
+                            <p className="font-medium text-ink">
+                              {u.firstName} {u.lastName}
+                            </p>
+                            <p className="text-xs text-ink-muted">{u.email}</p>
+                          </td>
+                          <td className="py-3 pr-4">
+                            <Select
+                              className="h-8 w-44 text-xs"
+                              value={u.role}
+                              disabled={isSelf}
+                              aria-label={`Role for ${u.email}`}
+                              onChange={(e) => changeRole(u, e.target.value as UserRole)}
+                            >
+                              {assignableRoles.map((r) => (
+                                <option key={r} value={r}>
+                                  {r}
+                                </option>
+                              ))}
+                              {!assignableRoles.includes(u.role) && (
+                                <option value={u.role}>{u.role}</option>
+                              )}
+                            </Select>
+                          </td>
+                          <td className="py-3 pr-4 text-xs text-ink-secondary">
+                            {u.userInstitutions[0]?.department?.name ?? '—'}
+                          </td>
+                          <td className="py-3 pr-4 tabular-nums">{u.sustainabilityPoints}</td>
+                          <td className="py-3 pr-4">
+                            <Badge tone={u.isActive ? 'emerald' : 'red'}>
+                              {u.isActive ? 'Active' : 'Inactive'}
+                            </Badge>
+                          </td>
+                          <td className="py-3 text-right">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={isSelf}
+                              onClick={() => toggleActive(u)}
+                            >
+                              {u.isActive ? 'Deactivate' : 'Activate'}
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

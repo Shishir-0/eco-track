@@ -1,16 +1,18 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Leaf } from 'lucide-react';
+import { AuthUserDTO } from '@ecotrack/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
+import { useAuth } from '@/hooks/use-auth';
 import { apiFetch, ApiError } from '@/services/api-client';
 
 const registerSchema = z.object({
@@ -27,8 +29,15 @@ type RegisterForm = z.infer<typeof registerSchema>;
 
 export default function RegisterPage() {
   const router = useRouter();
+  const { user, loading, setAuthenticatedUser } = useAuth();
   const { toast } = useToast();
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!loading && user) {
+      router.replace(user.onboardingCompleted ? '/dashboard' : '/onboarding');
+    }
+  }, [loading, user, router]);
 
   const {
     register,
@@ -42,23 +51,37 @@ export default function RegisterPage() {
     setSubmitting(true);
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
-      const res = await apiFetch<{ message: string; devVerificationToken?: string }>(
-        '/auth/register',
-        {
-          method: 'POST',
-          body: JSON.stringify({ ...values, timezone: tz }),
-          skipAuthRetry: true,
-        },
-      );
-      toast({
-        title: 'Account created',
-        description: 'Verify your email to complete onboarding.',
-        variant: 'success',
+      const res = await apiFetch<{
+        message: string;
+        requiresEmailVerification?: boolean;
+        devVerificationToken?: string;
+        accessToken?: string;
+        user: AuthUserDTO;
+      }>('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ ...values, timezone: tz }),
+        skipAuthRetry: true,
       });
-      const qs = res.devVerificationToken
-        ? `?token=${encodeURIComponent(res.devVerificationToken)}&email=${encodeURIComponent(values.email)}`
-        : `?email=${encodeURIComponent(values.email)}`;
-      router.push(`/verify-email${qs}`);
+
+      if (res.requiresEmailVerification) {
+        toast({
+          title: 'Account created',
+          description: 'Verify your email to complete onboarding.',
+          variant: 'success',
+        });
+        const qs = res.devVerificationToken
+          ? `?token=${encodeURIComponent(res.devVerificationToken)}&email=${encodeURIComponent(values.email)}`
+          : `?email=${encodeURIComponent(values.email)}`;
+        router.push(`/verify-email${qs}`);
+      } else {
+        setAuthenticatedUser(res.user, res.accessToken);
+        toast({
+          title: 'Account created',
+          description: 'Complete your institution and baseline setup.',
+          variant: 'success',
+        });
+        router.push('/onboarding');
+      }
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Registration failed';
       toast({ title: 'Could not register', description: msg, variant: 'error' });
@@ -80,7 +103,7 @@ export default function RegisterPage() {
         <CardContent className="p-6 sm:p-8">
           <h1 className="text-xl font-bold text-ink">Create your EcoTrack account</h1>
           <p className="mt-1 text-sm text-ink-muted">
-            Step 1 of 3: Register, verify email, and select your institution.
+            Register your account and set up your campus sustainability profile.
           </p>
 
           <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">

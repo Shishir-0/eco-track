@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { writeAuditLog } from '@/lib/server/audit';
 import {
+  clearAuthCookies,
   hashOpaqueToken,
   issueSessionTokens,
   REFRESH_COOKIE_NAME,
-  refreshCookieOptions,
   serializeUser,
+  setAuthCookies,
 } from '@/lib/server/auth';
 import { handleRouteError, HttpError } from '@/lib/server/http';
 import { prisma } from '@/lib/server/prisma';
@@ -33,7 +34,12 @@ export async function POST(req: NextRequest) {
     });
 
     if (!existingToken) {
-      throw new HttpError(401, 'Invalid refresh token');
+      const res = NextResponse.json(
+        { statusCode: 401, message: 'Invalid refresh token' },
+        { status: 401 },
+      );
+      clearAuthCookies(res, req);
+      return res;
     }
 
     if (existingToken.revokedAt) {
@@ -47,7 +53,12 @@ export async function POST(req: NextRequest) {
         entityType: 'RefreshToken',
         entityId: existingToken.id,
       });
-      throw new HttpError(401, 'Refresh token reuse detected; all sessions revoked');
+      const res = NextResponse.json(
+        { statusCode: 401, message: 'Refresh token reuse detected; all sessions revoked' },
+        { status: 401 },
+      );
+      clearAuthCookies(res, req);
+      return res;
     }
 
     if (
@@ -55,7 +66,12 @@ export async function POST(req: NextRequest) {
       !existingToken.user.isActive ||
       existingToken.user.deletedAt
     ) {
-      throw new HttpError(401, 'Refresh session expired');
+      const res = NextResponse.json(
+        { statusCode: 401, message: 'Refresh session expired' },
+        { status: 401 },
+      );
+      clearAuthCookies(res, req);
+      return res;
     }
 
     const newTokens = await issueSessionTokens(existingToken.user, {
@@ -72,11 +88,7 @@ export async function POST(req: NextRequest) {
       accessToken: newTokens.accessToken,
       user: serializeUser(existingToken.user),
     });
-    res.cookies.set(
-      REFRESH_COOKIE_NAME,
-      newTokens.rawRefreshToken,
-      refreshCookieOptions(newTokens.expiresAt),
-    );
+    setAuthCookies(res, req, newTokens.accessToken, newTokens.rawRefreshToken, newTokens.expiresAt);
     return res;
   } catch (err) {
     return handleRouteError(err, '/api/v1/auth/refresh');

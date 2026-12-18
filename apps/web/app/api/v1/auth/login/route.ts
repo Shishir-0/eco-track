@@ -3,13 +3,14 @@ import { z } from 'zod';
 import { writeAuditLog } from '@/lib/server/audit';
 import {
   issueSessionTokens,
-  REFRESH_COOKIE_NAME,
-  refreshCookieOptions,
   serializeUser,
+  setAuthCookies,
 } from '@/lib/server/auth';
+import { isEmailVerificationRequired } from '@/lib/server/email';
 import { handleRouteError, HttpError } from '@/lib/server/http';
 import { verifyPassword } from '@/lib/server/password';
 import { prisma } from '@/lib/server/prisma';
+import { enforceRateLimit, getClientIp } from '@/lib/server/rate-limit';
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -18,8 +19,12 @@ const loginSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req.headers);
+    enforceRateLimit(`login:${ip}`, 20, 15 * 60 * 1000);
+
     const body = loginSchema.parse(await req.json());
     const email = body.email.trim().toLowerCase();
+    enforceRateLimit(`login:${email}`, 12, 15 * 60 * 1000);
 
     const user = await prisma.user.findUnique({
       where: { email },
@@ -40,9 +45,16 @@ export async function POST(req: NextRequest) {
       throw new HttpError(401, 'Invalid email or password');
     }
 
+    if (isEmailVerificationRequired() && !user.isEmailVerified) {
+      throw new HttpError(
+        403,
+        'Please verify your email address before signing in. Check your inbox or request a new verification email.',
+      );
+    }
+
     const tokens = await issueSessionTokens(user, {
       userAgent: req.headers.get('user-agent'),
-      ipAddress: req.headers.get('x-forwarded-for'),
+      ipAddress: ip,
     });
 
     await writeAuditLog({
@@ -51,17 +63,14 @@ export async function POST(req: NextRequest) {
       action: 'AUTH_LOGIN',
       entityType: 'User',
       entityId: user.id,
+      ipAddress: ip,
     });
 
     const res = NextResponse.json({
       accessToken: tokens.accessToken,
       user: serializeUser(user),
     });
-    res.cookies.set(
-      REFRESH_COOKIE_NAME,
-      tokens.rawRefreshToken,
-      refreshCookieOptions(tokens.expiresAt),
-    );
+    setAuthCookies(res, req, tokens.accessToken, tokens.rawRefreshToken, tokens.expiresAt);
     return res;
   } catch (err) {
     return handleRouteError(err, '/api/v1/auth/login');

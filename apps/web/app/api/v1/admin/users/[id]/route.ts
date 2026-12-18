@@ -22,6 +22,10 @@ export async function PATCH(
     const { id } = await context.params;
     const body = patchSchema.parse(await req.json());
 
+    if (id === user.id && (body.isActive === false || (body.role && body.role !== user.role))) {
+      throw new HttpError(400, 'You cannot deactivate or demote your own administrator account');
+    }
+
     const target = await prisma.user.findUnique({
       where: { id },
       include: { userInstitutions: true },

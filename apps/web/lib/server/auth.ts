@@ -1,10 +1,11 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { UserRole } from '@prisma/client';
 import { SignJWT, jwtVerify } from 'jose';
 import { createHash, randomBytes } from 'crypto';
 import { prisma } from './prisma';
 import { HttpError } from './http';
 
+export const ACCESS_COOKIE_NAME = 'ecotrack_access';
 export const REFRESH_COOKIE_NAME = 'ecotrack_refresh';
 
 export interface ServerUser {
@@ -15,7 +16,7 @@ export interface ServerUser {
   departmentId: string | null;
 }
 
-function getAuthSecretBytes(): Uint8Array {
+export function getAuthSecretBytes(): Uint8Array {
   const secret =
     process.env.AUTH_SECRET ||
     process.env.JWT_ACCESS_SECRET ||
@@ -113,10 +114,14 @@ export async function issueSessionTokens(
 
 export async function requireAuth(req: NextRequest): Promise<ServerUser> {
   const authHeader = req.headers.get('authorization');
-  if (!authHeader?.startsWith('Bearer ')) {
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const cookieToken = req.cookies.get(ACCESS_COOKIE_NAME)?.value?.trim() || null;
+  const token = bearerToken || cookieToken;
+
+  if (!token) {
     throw new HttpError(401, 'Authentication token required');
   }
-  const token = authHeader.slice(7).trim();
+
   let sub: string | undefined;
   try {
     const payload = await verifyAccessToken(token);
@@ -164,11 +169,62 @@ export function requireRoles(user: ServerUser, roles: UserRole[]) {
   }
 }
 
-export function refreshCookieOptions(expiresAt: Date) {
-  const isProd = process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE === 'true';
+export function shouldUseSecureCookies(req?: NextRequest): boolean {
+  if (process.env.COOKIE_SECURE === 'true') return true;
+  if (process.env.COOKIE_SECURE === 'false') return false;
+  if (req) {
+    const proto = req.headers.get('x-forwarded-proto') || req.nextUrl.protocol.replace(':', '');
+    return proto === 'https';
+  }
+  return process.env.VERCEL === '1';
+}
+
+export function setAuthCookies(
+  res: NextResponse,
+  req: NextRequest,
+  accessToken: string,
+  rawRefreshToken: string,
+  refreshExpiresAt: Date,
+) {
+  const secure = shouldUseSecureCookies(req);
+  res.cookies.set(ACCESS_COOKIE_NAME, accessToken, {
+    httpOnly: true,
+    secure,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 15 * 60,
+  });
+  res.cookies.set(REFRESH_COOKIE_NAME, rawRefreshToken, {
+    httpOnly: true,
+    secure,
+    sameSite: 'lax',
+    path: '/api/v1/auth',
+    expires: refreshExpiresAt,
+  });
+}
+
+export function clearAuthCookies(res: NextResponse, req: NextRequest) {
+  const secure = shouldUseSecureCookies(req);
+  res.cookies.set(ACCESS_COOKIE_NAME, '', {
+    httpOnly: true,
+    secure,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 0,
+  });
+  res.cookies.set(REFRESH_COOKIE_NAME, '', {
+    httpOnly: true,
+    secure,
+    sameSite: 'lax',
+    path: '/api/v1/auth',
+    maxAge: 0,
+  });
+}
+
+export function refreshCookieOptions(expiresAt: Date, req?: NextRequest) {
   return {
     httpOnly: true,
-    secure: isProd,
+    secure: shouldUseSecureCookies(req),
     sameSite: 'lax' as const,
     path: '/api/v1/auth',
     expires: expiresAt,
