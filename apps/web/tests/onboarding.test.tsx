@@ -1,7 +1,7 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OnboardingPage from '@/app/onboarding/page';
 
 const mockReplace = vi.fn();
@@ -9,8 +9,9 @@ const mockPush = vi.fn();
 const mockToast = vi.fn();
 const mockRefreshUser = vi.fn();
 
+const mockRouter = { replace: mockReplace, push: mockPush };
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: mockReplace, push: mockPush }),
+  useRouter: () => mockRouter,
 }));
 
 vi.mock('@/hooks/use-auth', () => ({
@@ -40,6 +41,10 @@ vi.mock('@/services/api-client', () => ({
 describe('OnboardingPage Institution Dropdown', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    cleanup();
   });
 
   it('shows explicit loading state while fetching institutions', () => {

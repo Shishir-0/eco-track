@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, Leaf, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
@@ -31,6 +31,11 @@ export default function OnboardingPage() {
   const [targetWeightGrams, setTargetWeightGrams] = useState('220');
   const [submitting, setSubmitting] = useState(false);
 
+  const selectedInstRef = useRef(institutionId);
+  const selectedDeptRef = useRef(departmentId);
+  selectedInstRef.current = institutionId;
+  selectedDeptRef.current = departmentId;
+
   const loadInstitutions = useCallback(async () => {
     setInstitutionsLoading(true);
     setInstitutionsError(null);
@@ -39,19 +44,14 @@ export default function OnboardingPage() {
       const normalized = Array.isArray(list) ? list : [];
       setInstitutions(normalized);
       if (normalized.length > 0) {
-        setInstitutionId((prev) => {
-          const stillExists = normalized.some((i) => i.id === prev);
-          const chosen = stillExists
-            ? normalized.find((i) => i.id === prev)!
-            : normalized[0];
-          setDepartmentId((prevDept) => {
-            if (prevDept && chosen.departments.some((d) => d.id === prevDept)) {
-              return prevDept;
-            }
-            return chosen.departments[0]?.id ?? '';
-          });
-          return chosen.id;
-        });
+        const chosen =
+          normalized.find((i) => i.id === selectedInstRef.current) ?? normalized[0];
+        const nextDept =
+          chosen.departments.find((d) => d.id === selectedDeptRef.current)?.id ??
+          chosen.departments[0]?.id ??
+          '';
+        setInstitutionId(chosen.id);
+        setDepartmentId(nextDept);
       } else {
         setInstitutionId('');
         setDepartmentId('');
@@ -70,15 +70,19 @@ export default function OnboardingPage() {
     }
   }, []);
 
+  const userId = user?.id;
+
   useEffect(() => {
-    if (!loading && !user) {
+    if (!loading && !userId) {
       router.replace('/login');
-      return;
     }
-    if (!loading && user) {
-      loadInstitutions();
+  }, [loading, userId, router]);
+
+  useEffect(() => {
+    if (!loading && userId) {
+      void loadInstitutions();
     }
-  }, [loading, user, router, loadInstitutions]);
+  }, [loading, userId, loadInstitutions]);
 
   const selectedInst = institutions.find((i) => i.id === institutionId);
   const isDropdownDisabled =
