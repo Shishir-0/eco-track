@@ -25,6 +25,15 @@ test.describe('EcoTrack Full Authentication, RBAC & Sustainability E2E Suite', (
     await page.getByRole('button', { name: 'Register Account' }).click();
 
     await page.waitForURL(/\/onboarding/);
+    const instSelect = page.locator('#onboarding-institution');
+    await expect(instSelect).toBeEnabled();
+    await instSelect.focus();
+    await expect(instSelect.locator('option')).not.toHaveCount(1);
+    const secondValue = await instSelect.locator('option').nth(2).getAttribute('value');
+    if (secondValue) {
+      await instSelect.selectOption(secondValue);
+      await expect(instSelect).toHaveValue(secondValue);
+    }
     await page.getByRole('button', { name: /Complete Setup/i }).click();
     await page.waitForURL(/\/dashboard/);
     await expect(page.getByRole('heading', { name: /Welcome back, Kiran/i })).toBeVisible();

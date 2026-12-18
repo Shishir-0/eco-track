@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Leaf } from 'lucide-react';
+import { AlertCircle, Leaf, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -23,36 +23,75 @@ export default function OnboardingPage() {
   const { toast } = useToast();
 
   const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
+  const [institutionsLoading, setInstitutionsLoading] = useState(true);
+  const [institutionsError, setInstitutionsError] = useState<string | null>(null);
   const [institutionId, setInstitutionId] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [baselineWeeklyGrams, setBaselineWeeklyGrams] = useState('350');
   const [targetWeightGrams, setTargetWeightGrams] = useState('220');
   const [submitting, setSubmitting] = useState(false);
 
+  const loadInstitutions = useCallback(async () => {
+    setInstitutionsLoading(true);
+    setInstitutionsError(null);
+    try {
+      const list = await apiFetch<InstitutionOption[]>('/institutions', { skipAuthRetry: true });
+      const normalized = Array.isArray(list) ? list : [];
+      setInstitutions(normalized);
+      if (normalized.length > 0) {
+        setInstitutionId((prev) => {
+          const stillExists = normalized.some((i) => i.id === prev);
+          const chosen = stillExists
+            ? normalized.find((i) => i.id === prev)!
+            : normalized[0];
+          setDepartmentId((prevDept) => {
+            if (prevDept && chosen.departments.some((d) => d.id === prevDept)) {
+              return prevDept;
+            }
+            return chosen.departments[0]?.id ?? '';
+          });
+          return chosen.id;
+        });
+      } else {
+        setInstitutionId('');
+        setDepartmentId('');
+      }
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Unable to load institutions from the server. Please try again.';
+      setInstitutions([]);
+      setInstitutionId('');
+      setDepartmentId('');
+      setInstitutionsError(msg);
+    } finally {
+      setInstitutionsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!loading && !user) {
       router.replace('/login');
       return;
     }
-    apiFetch<InstitutionOption[]>('/institutions', { skipAuthRetry: true })
-      .then((list) => {
-        setInstitutions(list);
-        if (list.length > 0) {
-          setInstitutionId(list[0].id);
-          if (list[0].departments.length > 0) {
-            setDepartmentId(list[0].departments[0].id);
-          }
-        }
-      })
-      .catch(() => {});
-  }, [loading, user, router]);
+    if (!loading && user) {
+      loadInstitutions();
+    }
+  }, [loading, user, router, loadInstitutions]);
 
   const selectedInst = institutions.find((i) => i.id === institutionId);
+  const isDropdownDisabled =
+    institutionsLoading || Boolean(institutionsError) || institutions.length === 0 || submitting;
 
   const handleComplete = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!institutionId) {
-      toast({ title: 'Select an institution', variant: 'error' });
+      toast({
+        title: 'Select an institution',
+        description: institutionsError || 'Choose an active institution before continuing.',
+        variant: 'error',
+      });
       return;
     }
     setSubmitting(true);
@@ -99,8 +138,19 @@ export default function OnboardingPage() {
 
           <form onSubmit={handleComplete} className="mt-6 space-y-4">
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-ink">Institution *</label>
+              <label
+                htmlFor="onboarding-institution"
+                className="mb-1.5 block text-xs font-medium text-ink"
+              >
+                Institution *
+              </label>
               <Select
+                id="onboarding-institution"
+                name="institutionId"
+                required
+                aria-busy={institutionsLoading}
+                aria-invalid={Boolean(institutionsError)}
+                disabled={isDropdownDisabled}
                 value={institutionId}
                 onChange={(e) => {
                   const nextId = e.target.value;
@@ -109,18 +159,81 @@ export default function OnboardingPage() {
                   setDepartmentId(found?.departments[0]?.id ?? '');
                 }}
               >
-                {institutions.map((inst) => (
-                  <option key={inst.id} value={inst.id}>
-                    {inst.name} ({inst.city})
-                  </option>
-                ))}
+                {institutionsLoading ? (
+                  <option value="">Loading institutions...</option>
+                ) : institutionsError ? (
+                  <option value="">Unable to load institutions</option>
+                ) : institutions.length === 0 ? (
+                  <option value="">No institutions available</option>
+                ) : (
+                  <>
+                    <option value="" disabled>
+                      Select an institution...
+                    </option>
+                    {institutions.map((inst) => (
+                      <option key={inst.id} value={inst.id}>
+                        {inst.name} ({inst.city})
+                      </option>
+                    ))}
+                  </>
+                )}
               </Select>
+
+              {institutionsError && (
+                <div
+                  role="alert"
+                  className="mt-2 flex items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                    <span>{institutionsError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadInstitutions()}
+                    className="inline-flex shrink-0 items-center gap-1 font-semibold text-red-900 underline hover:no-underline"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              {!institutionsLoading && !institutionsError && institutions.length === 0 && (
+                <div
+                  role="status"
+                  className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900"
+                >
+                  <span>
+                    No active institutions are registered yet. Retry loading or contact an administrator.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void loadInstitutions()}
+                    className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-950 underline hover:no-underline"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Retry
+                  </button>
+                </div>
+              )}
             </div>
 
             {selectedInst && selectedInst.departments.length > 0 && (
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink">Department</label>
-                <Select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
+                <label
+                  htmlFor="onboarding-department"
+                  className="mb-1.5 block text-xs font-medium text-ink"
+                >
+                  Department
+                </label>
+                <Select
+                  id="onboarding-department"
+                  name="departmentId"
+                  disabled={submitting}
+                  value={departmentId}
+                  onChange={(e) => setDepartmentId(e.target.value)}
+                >
                   <option value="">General / Unassigned</option>
                   {selectedInst.departments.map((d) => (
                     <option key={d.id} value={d.id}>
@@ -133,10 +246,14 @@ export default function OnboardingPage() {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink">
+                <label
+                  htmlFor="onboarding-baseline"
+                  className="mb-1.5 block text-xs font-medium text-ink"
+                >
                   Estimated Weekly Baseline (g)
                 </label>
                 <Input
+                  id="onboarding-baseline"
                   type="number"
                   min={10}
                   value={baselineWeeklyGrams}
@@ -147,10 +264,14 @@ export default function OnboardingPage() {
                 </p>
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink">
+                <label
+                  htmlFor="onboarding-target"
+                  className="mb-1.5 block text-xs font-medium text-ink"
+                >
                   Weekly Target Cap (g)
                 </label>
                 <Input
+                  id="onboarding-target"
                   type="number"
                   min={0}
                   value={targetWeightGrams}
@@ -162,7 +283,12 @@ export default function OnboardingPage() {
               </div>
             </div>
 
-            <Button type="submit" className="w-full" loading={submitting}>
+            <Button
+              type="submit"
+              className="w-full"
+              loading={submitting}
+              disabled={isDropdownDisabled || !institutionId}
+            >
               Complete Setup & Enter Dashboard
             </Button>
           </form>

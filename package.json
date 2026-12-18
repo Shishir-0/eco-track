@@ -18,6 +18,7 @@
     "db:migrate": "pnpm --filter @ecotrack/api prisma:migrate",
     "db:migrate:deploy": "pnpm --filter @ecotrack/api prisma:migrate:deploy",
     "db:seed": "pnpm --filter @ecotrack/api prisma:seed",
+    "db:seed:prod": "pnpm --filter @ecotrack/api prisma:seed:prod",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck"
   },

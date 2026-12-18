@@ -2,8 +2,11 @@ import { NextRequest } from 'next/server';
 import { UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { requireAuth, requireRoles } from '@/lib/server/auth';
+import { ensureProductionCatalog } from '@/lib/server/bootstrap-catalog';
 import { handleRouteError, HttpError, jsonOk } from '@/lib/server/http';
 import { prisma } from '@/lib/server/prisma';
+
+export const dynamic = 'force-dynamic';
 
 const createSchema = z.object({
   name: z.string().min(2).max(150),
@@ -18,6 +21,7 @@ const createSchema = z.object({
 
 export async function GET() {
   try {
+    await ensureProductionCatalog(prisma);
     const list = await prisma.institution.findMany({
       where: { isActive: true },
       include: {
