@@ -1,0 +1,138 @@
+name: Neon Production Prisma Migrate (Temporary Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production:
+        description: 'Type MIGRATE_PRODUCTION to confirm applying pending Prisma migrations to Neon production'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neon-prisma-migrate-production
+  cancel-in-progress: false
+
+jobs:
+  migrate-deploy:
+    name: Apply Prisma Migrations to Neon
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - name: Verify explicit confirmation input
+        env:
+          CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
+        run: |
+          if [ "$CONFIRM_PRODUCTION" != "MIGRATE_PRODUCTION" ]; then
+            echo "Aborted: confirm_production input must equal MIGRATE_PRODUCTION."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm (pinned to lockfile version)
+        uses: pnpm/action-setup@v4
+        with:
+          version: '12.25.1'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies cleanly from lockfile
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma Client
+        run: pnpm db:generate
+
+      - name: Verify required Neon secrets are present (without printing values)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_DATABASE_URL: ${{ secrets.DIRECT_DATABASE_URL }}
+        run: |
+          if [ -z "${DATABASE_URL:-}" ] || [ -z "${DIRECT_DATABASE_URL:-}" ]; then
+            echo "Missing required GitHub Actions secrets: DATABASE_URL and/or DIRECT_DATABASE_URL."
+            exit 1
+          fi
+          echo "Required database secrets are configured."
+
+      - name: Verify PostGIS is enabled on target database before migration
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_DATABASE_URL: ${{ secrets.DIRECT_DATABASE_URL }}
+        run: |
+          node -e '
+            const { PrismaClient } = require("./apps/api/node_modules/@prisma/client");
+            (async () => {
+              const prisma = new PrismaClient({ datasources: { db: { url: process.env.DIRECT_DATABASE_URL } } });
+              try {
+                const ext = await prisma.$queryRaw`SELECT extname, extversion FROM pg_extension WHERE extname = '\''postgis'\''`;
+                if (!ext.length) {
+                  throw new Error("PostGIS extension is not enabled on target database. Run CREATE EXTENSION IF NOT EXISTS postgis SCHEMA public; first.");
+                }
+                console.log("PostGIS verified:", ext[0]);
+              } finally {
+                await prisma.$disconnect();
+              }
+            })().catch((e) => {
+              const safeMsg = String(e?.message || e).replace(/postgres(?:ql)?:\/\/\S+/gi, "postgresql://[REDACTED]");
+              console.error(safeMsg);
+              process.exit(1);
+            });
+          '
+
+      - name: Apply pending Prisma migrations safely (migrate deploy)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_DATABASE_URL: ${{ secrets.DIRECT_DATABASE_URL }}
+        run: pnpm db:migrate:deploy
+
+      - name: Verify Prisma migration status & tables (including rate_limit_buckets)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_DATABASE_URL: ${{ secrets.DIRECT_DATABASE_URL }}
+        run: |
+          pnpm --filter @ecotrack/api exec prisma migrate status
+          node -e '
+            const { PrismaClient } = require("./apps/api/node_modules/@prisma/client");
+            (async () => {
+              const prisma = new PrismaClient({ datasources: { db: { url: process.env.DIRECT_DATABASE_URL } } });
+              try {
+                const tables = await prisma.$queryRaw`
+                  SELECT tablename FROM pg_tables WHERE schemaname = '\''public'\'' ORDER BY tablename
+                `;
+                const names = tables.map((t) => t.tablename);
+                if (!names.includes("rate_limit_buckets")) {
+                  throw new Error("Expected table rate_limit_buckets is missing after migrate deploy.");
+                }
+                const applied = await prisma.$queryRaw`
+                  SELECT migration_name, finished_at FROM "_prisma_migrations"
+                  WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+                  ORDER BY started_at ASC
+                `;
+                const appliedNames = applied.map((m) => m.migration_name);
+                for (const expected of ["20261201191507_init", "20261218223000_add_rate_limit_buckets"]) {
+                  if (!appliedNames.includes(expected)) {
+                    throw new Error(`Expected applied migration missing: ${expected}`);
+                  }
+                }
+                console.log("Public table count:", names.length);
+                console.log("rate_limit_buckets present:", true);
+                console.log("Applied migrations verified:", appliedNames);
+              } finally {
+                await prisma.$disconnect();
+              }
+            })().catch((e) => {
+              const safeMsg = String(e?.message || e).replace(/postgres(?:ql)?:\/\/\S+/gi, "postgresql://[REDACTED]");
+              console.error(safeMsg);
+              process.exit(1);
+            });
+          '
